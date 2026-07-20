@@ -1,0 +1,56 @@
+# ─── Secrets ─────────────────────────────────────
+# NEVER commit these. They contain Supabase keys.
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# ─── Python / FastAPI (backend) ──────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+venv/
+.venv/
+env/
+ENV/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# ─── Node / React (frontend) ─────────────────────
+node_modules/
+.pnp
+.pnp.js
+/frontend/build
+/frontend/dist
+.vite/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ─── Editors / IDE ───────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ─── OS ──────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ─── Docker / local data ─────────────────────────
+*.local
+ollama_data/
+postgres_data/
+
+# ─── Logs ────────────────────────────────────────
+*.log
+logs/
