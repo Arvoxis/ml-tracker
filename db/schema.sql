@@ -108,6 +108,12 @@ CREATE TABLE public.runs (
     -- self-referencing FK: when a graveyard run is revived, the new run sets
     -- parent_run_id to the original run's id. This is how lineage is tracked.
 
+    parameters          JSONB       NOT NULL DEFAULT '{}'::jsonb,
+    -- Flexible hyperparameters, e.g. {"learning_rate":0.01,"epochs":50,"optimizer":"adam"}.
+    -- Stored as JSONB (not a separate table) so any parameter set is supported without
+    -- schema changes. GIN-indexed (see indexes.sql) for fast containment queries like
+    --   parameters @> '{"optimizer":"adam"}'.
+
     dna_hash            TEXT,
     -- SHA-256 hash of the run's parameters JSON (sorted keys).
     -- Computed by the backend before INSERT. Stored here so the DNA trigger
@@ -139,27 +145,12 @@ COMMENT ON COLUMN public.runs.memory_mb IS
 
 
 -- =============================================================================
--- 5. PARAMETERS
--- Key-value pairs logged per run.
--- One row per parameter (long format for flexibility).
--- e.g. (run_id, 'learning_rate', '0.001')
---      (run_id, 'batch_size',    '32')
---      (run_id, 'optimizer',     'adam')
+-- 5. PARAMETERS  — REMOVED (now runs.parameters JSONB)
+-- Parameters live as a JSONB column on the runs table, not a separate table.
+-- JSONB keeps them flexible AND (with a GIN index) fast to query, matches the
+-- project's stated design — "parameters stored as JSONB without needing a
+-- separate parameters table" — and lets the DNA hash be computed from one column.
 -- =============================================================================
-
-CREATE TABLE public.parameters (
-    id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
-    run_id      UUID        NOT NULL REFERENCES public.runs(id) ON DELETE CASCADE,
-    key         TEXT        NOT NULL,
-    value       TEXT        NOT NULL,   -- stored as text, cast on read
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-
-    UNIQUE (run_id, key)  -- one value per key per run
-);
-
-COMMENT ON TABLE public.parameters IS
-    'Long-format parameter store. One row per key-value pair per run. '
-    'Flexible — supports any parameter name without schema changes.';
 
 
 -- =============================================================================
@@ -342,9 +333,10 @@ COMMENT ON COLUMN public.scores.weights_snapshot IS
 CREATE TABLE public.nl_query_cache (
     id             UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     query_text     TEXT        NOT NULL,
-    embedding      vector(1536) NOT NULL,
-    -- 1536 dimensions = OpenAI text-embedding-ada-002 / Ollama nomic-embed-text
-    -- adjust dimension if using a different embedding model
+    embedding      vector(768) NOT NULL,
+    -- 768 dimensions = Ollama nomic-embed-text (the standard local embedding model).
+    -- MUST match the embedding model's output size exactly, or inserts fail.
+    -- If the model changes: mxbai-embed-large = 1024, all-minilm = 384.
     generated_sql  TEXT        NOT NULL,
     executed_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -355,8 +347,8 @@ COMMENT ON TABLE public.nl_query_cache IS
     'if user asks a similar question again, we skip the LLM call.';
 
 COMMENT ON COLUMN public.nl_query_cache.embedding IS
-    '1536-dim vector from Ollama nomic-embed-text (or compatible model). '
-    'Change dimension here if you switch embedding models.';
+    '768-dim vector from Ollama nomic-embed-text. '
+    'Dimension must match the embedding model exactly. Change here if the model changes.';
 
 
 -- =============================================================================
@@ -366,8 +358,7 @@ COMMENT ON COLUMN public.nl_query_cache.embedding IS
 --  public.users              — user profiles, references auth.users(id)
 --  public.projects           — top-level grouping owned by a user
 --  public.experiments        — groups runs, has goal_metric
---  public.runs               — one training session, central table
---  public.parameters         — long-format key-value pairs per run
+--  public.runs               — one training session, central table (parameters JSONB)
 --  public.metrics            — long-format metric values per run per epoch
 --  public.alerts             — auto-inserted by triggers, read by frontend
 --  public.annotations        — team comments on runs
