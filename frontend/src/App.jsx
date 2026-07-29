@@ -7,6 +7,7 @@ import Graveyard from './pages/Graveyard'
 import NLSearch from './pages/NLSearch'
 import Alerts from './pages/Alerts'
 import Login from './pages/Login'
+import Register from './pages/Register'
 
 function App() {
   return (
@@ -19,7 +20,9 @@ function App() {
         <Link to="/graveyard">Graveyard</Link> |{' '}
         <Link to="/search">NL Search</Link> |{' '}
         <Link to="/alerts">Alerts</Link> |{' '}
+        <Link to="/register">Register</Link> |{' '}
         <Link to="/login">Login</Link>
+        
       </nav>
 
       <hr />
@@ -33,6 +36,7 @@ function App() {
         <Route path="/search" element={<NLSearch />} />
         <Route path="/alerts" element={<Alerts />} />
         <Route path="/login" element={<Login />} />
+        <Route path="/register" element={<Register />} />
       </Routes>
     </div>
   )
