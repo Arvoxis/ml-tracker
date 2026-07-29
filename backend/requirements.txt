@@ -1,0 +1,14 @@
+# Backend dependencies — install into the conda env "back":
+#   pip install -r requirements.txt
+# Versions pinned to what's installed in the env, for reproducibility.
+
+fastapi==0.140.0            # web framework (routing, validation, /docs)
+uvicorn[standard]==0.51.0   # ASGI server that runs the app
+supabase==2.31.0            # Supabase client — DB access + rpc() calls
+pydantic==2.13.4            # data models / validation (FastAPI is built on it)
+pydantic-settings==2.14.2   # typed config loaded from .env
+python-dotenv==1.2.2        # reads the .env file
+PyJWT[crypto]==2.13.0       # verify the Supabase JWT in the auth dependency
+httpx==0.28.1               # async HTTP client (Ollama in Week 4)
+python-multipart==0.0.32    # parse login form data (OAuth2 password flow)
+email-validator==2.3.0      # validate EmailStr fields
