@@ -51,6 +51,11 @@ CREATE POLICY "users: admin sees all"
 ON public.users FOR ALL
 USING (public.get_current_user_role() = 'admin');
 
+CREATE POLICY "users: researcher inserts own row"
+ON public.users
+FOR INSERT
+WITH CHECK (id = auth.uid());
+
 
 -- =============================================================================
 -- 2. PROJECTS TABLE
