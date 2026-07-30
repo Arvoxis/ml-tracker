@@ -56,14 +56,12 @@ DECLARE
     v_hash          text;
     v_existing_run  RECORD;
 BEGIN
-    -- Compute SHA256 hash of parameters
-    -- encode(..., 'hex') gives us a hex string like Python's hexdigest()
+    -- Same hashing method as trg_dna_check trigger
     v_hash := encode(
         digest(p_parameters::text, 'sha256'),
         'hex'
     );
 
-    -- Look for existing run with same hash in this experiment
     SELECT
         r.id,
         r.created_at,
@@ -78,7 +76,6 @@ BEGIN
     LIMIT 1;
 
     IF v_existing_run.id IS NOT NULL THEN
-        -- Duplicate found
         RETURN QUERY SELECT
             v_hash,
             true,
@@ -86,7 +83,6 @@ BEGIN
             v_existing_run.created_at,
             v_existing_run.composite_score;
     ELSE
-        -- No duplicate
         RETURN QUERY SELECT
             v_hash,
             false,
