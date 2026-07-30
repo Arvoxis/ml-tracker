@@ -8,8 +8,19 @@ import NLSearch from './pages/NLSearch'
 import Alerts from './pages/Alerts'
 import Login from './pages/Login'
 import Register from './pages/Register'
+import ProtectedRoute from './components/ProtectedRoute'
+import ExperimentRuns from './pages/ExperimentRuns'
+import { useNavigate } from 'react-router-dom'
+import { useAuth } from './context/AuthContext'
 
 function App() {
+  const { logout, token } = useAuth()
+const navigate = useNavigate()
+
+const handleLogout = () => {
+  logout()
+  navigate('/login')
+}
   return (
     <div>
       <nav>
@@ -22,22 +33,30 @@ function App() {
         <Link to="/alerts">Alerts</Link> |{' '}
         <Link to="/register">Register</Link> |{' '}
         <Link to="/login">Login</Link>
+        {token && (
+  <button onClick={handleLogout}>Logout</button>
+)}
         
       </nav>
 
       <hr />
 
-      <Routes>
-        <Route path="/" element={<Dashboard />} />
-        <Route path="/runs/:runId" element={<RunDetail />} />
-        <Route path="/leaderboard" element={<Leaderboard />} />
-        <Route path="/comparison" element={<Comparison />} />
-        <Route path="/graveyard" element={<Graveyard />} />
-        <Route path="/search" element={<NLSearch />} />
-        <Route path="/alerts" element={<Alerts />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/register" element={<Register />} />
-      </Routes>
+      
+
+
+<Routes>
+  <Route path="/login" element={<Login />} />
+  <Route path="/register" element={<Register />} />
+
+  <Route path="/" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
+  <Route path="/runs/:runId" element={<ProtectedRoute><RunDetail /></ProtectedRoute>} />
+  <Route path="/leaderboard" element={<ProtectedRoute><Leaderboard /></ProtectedRoute>} />
+  <Route path="/comparison" element={<ProtectedRoute><Comparison /></ProtectedRoute>} />
+  <Route path="/graveyard" element={<ProtectedRoute><Graveyard /></ProtectedRoute>} />
+  <Route path="/search" element={<ProtectedRoute><NLSearch /></ProtectedRoute>} />
+  <Route path="/alerts" element={<ProtectedRoute><Alerts /></ProtectedRoute>} />
+  <Route path="/experiments/:experimentId/runs" element={<ProtectedRoute><ExperimentRuns /></ProtectedRoute>} />
+</Routes>
     </div>
   )
 }
