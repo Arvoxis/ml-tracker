@@ -4,6 +4,9 @@ import { mockRuns } from '../mocks/mockRuns'
 import { mockMetrics } from '../mocks/mockMetrics'
 import { RUN_STATUS } from '../constants/constants'
 import MetricsChart from '../components/MetricsChart'
+import { useNavigate } from 'react-router-dom'
+import FamilyTree from '../components/FamilyTree'
+import { mockLineage } from '../mocks/mockLineage'
 
 function StatusBadge({ status }) {
   const colors = {
@@ -31,6 +34,8 @@ function RunDetail() {
   const [epoch, setEpoch] = useState('')
   const [metricName, setMetricName] = useState('accuracy')
   const [metricValue, setMetricValue] = useState('')
+  const navigate = useNavigate()
+const [showFamilyTree, setShowFamilyTree] = useState(false)
 
   if (!run) {
     return <p>Run not found.</p>
@@ -75,6 +80,16 @@ function RunDetail() {
           {run.memory_mb && ` · Memory: ${run.memory_mb} MB`}
         </p>
       )}
+      {run.parent_run_id && (
+  <div>
+    <button onClick={() => setShowFamilyTree(!showFamilyTree)}>
+      {showFamilyTree ? 'Hide' : 'View'} Family Tree
+    </button>
+    {showFamilyTree && (
+      <FamilyTree lineage={mockLineage[run.id] || []} />
+    )}
+  </div>
+)}
 
       <h3>Metrics</h3>
       <MetricsChart metrics={metrics} />
