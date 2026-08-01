@@ -7,6 +7,9 @@ import MetricsChart from '../components/MetricsChart'
 import { useNavigate } from 'react-router-dom'
 import FamilyTree from '../components/FamilyTree'
 import { mockLineage } from '../mocks/mockLineage'
+import { useEffect } from 'react'
+import { useAuth } from '../context/AuthContext'
+import { mockAnnotations } from '../mocks/mockAnnotations'
 
 function StatusBadge({ status }) {
   const colors = {
@@ -26,6 +29,44 @@ function StatusBadge({ status }) {
 function RunDetail() {
   const { runId } = useParams()
   const run = mockRuns.find((r) => r.id === runId)
+  const { user } = useAuth()
+
+const [annotations, setAnnotations] = useState(
+  mockAnnotations.filter((a) => a.run_id === runId)
+)
+const [newComment, setNewComment] = useState('')
+
+// Auto-refresh every 30 seconds (per the guide's requirement)
+useEffect(() => {
+  const interval = setInterval(() => {
+    // later: refetch GET /runs/{id}/annotations
+    console.log('Auto-refreshing annotations...')
+  }, 30000)
+
+  return () => clearInterval(interval)
+}, [runId])
+
+const handleAddComment = (e) => {
+  e.preventDefault()
+  if (!newComment.trim()) return
+
+  const comment = {
+    id: `local-${Date.now()}`,
+    run_id: runId,
+    user_id: user?.id || 'me',
+    username: user?.email || 'You',
+    comment: newComment,
+    created_at: new Date().toISOString(),
+  }
+
+  setAnnotations([...annotations, comment])
+  setNewComment('')
+}
+
+const handleDeleteComment = (commentId) => {
+  // later: DELETE /annotations/{id}
+  setAnnotations(annotations.filter((a) => a.id !== commentId))
+}
 
   const [metrics, setMetrics] = useState(
     mockMetrics.filter((m) => m.run_id === runId)
@@ -118,7 +159,29 @@ const [showFamilyTree, setShowFamilyTree] = useState(false)
         />
         <button type="submit">Log Metric</button>
       </form>
+      <h3>Comments</h3>
+{annotations.map((a) => (
+  <div key={a.id} style={{ borderBottom: '1px solid #eee', padding: '8px 0' }}>
+    <strong>{a.username}</strong>{' '}
+    <small>{new Date(a.created_at).toLocaleString()}</small>
+    <p>{a.comment}</p>
+    {a.user_id === user?.id && (
+      <button onClick={() => handleDeleteComment(a.id)}>Delete</button>
+    )}
+  </div>
+))}
+
+<form onSubmit={handleAddComment}>
+  <input
+    type="text"
+    placeholder="Add a comment..."
+    value={newComment}
+    onChange={(e) => setNewComment(e.target.value)}
+  />
+  <button type="submit">Post</button>
+</form>
     </div>
+
   )
 }
 
