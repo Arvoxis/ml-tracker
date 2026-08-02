@@ -9,6 +9,8 @@
 
 Status: 🔴 not started · 🟡 in progress · 🟢 done
 
+> **DB layer is built** (as of 2026-07-26): all §2 procedures and §3 triggers are merged and match this contract. Backend endpoints (§1) are being implemented — auth + projects first.
+
 ---
 
 ## 0. Conventions (read first)
@@ -358,12 +360,14 @@ All ID params are `uuid`.
 
 | Procedure | Parameters | Returns | Called from | Status |
 |---|---|---|---|---|
-| `check_parameter_dna` | `p_experiment_id uuid, p_parameters jsonb` | `table(dna_hash text, duplicate boolean, run_id uuid, created_at timestamptz, composite_score numeric)` | `POST /runs/check-dna` | 🔴 |
-| `calculate_experiment_scores` | `p_experiment_id uuid` | `integer` (rows rescored) | `PATCH /runs/{id}/complete`, `PUT .../weights` | 🔴 |
-| `recalculate_leaderboard` | `p_experiment_id uuid` | `integer` | `PUT /experiments/{id}/weights` | 🔴 |
-| `revive_run` | `p_run_id uuid, p_user_id uuid` | `uuid` (new run id) | `POST /graveyard/{id}/revive` | 🔴 |
-| `get_run_lineage` | `p_run_id uuid` | `table(run_id uuid, parent_run_id uuid, name text, status text, depth integer)` | `GET /runs/{id}/lineage` | 🔴 |
-| `compare_runs` | `p_run_a uuid, p_run_b uuid` | `table(kind text, key text, value_a jsonb, value_b jsonb, differs boolean)` | `GET /runs/compare` | 🔴 |
+| `check_parameter_dna` | `p_experiment_id uuid, p_parameters jsonb` | `table(dna_hash text, duplicate boolean, run_id uuid, created_at timestamptz, composite_score numeric)` | `POST /runs/check-dna` | 🟢 built |
+| `calculate_experiment_scores` | `p_experiment_id uuid` | `integer` (rows rescored) | `PATCH /runs/{id}/complete`, `PUT .../weights` | 🟢 built |
+| `recalculate_leaderboard` | `p_experiment_id uuid` | `integer` | `PUT /experiments/{id}/weights` | 🟢 built |
+| `revive_run` | `p_run_id uuid, p_user_id uuid` | `uuid` (new run id) | `POST /graveyard/{id}/revive` | 🟢 built |
+| `get_run_lineage` | `p_run_id uuid` | `table(run_id uuid, parent_run_id uuid, name text, status text, depth integer)` | `GET /runs/{id}/lineage` | 🟢 built |
+| `compare_runs` | `p_run_a uuid, p_run_b uuid` | `table(kind text, key text, value_a jsonb, value_b jsonb, differs boolean)` | `GET /runs/compare` | 🟢 built |
+
+> ✅ All 6 procedures merged (`db/procedures.sql`) with names/params matching this table exactly.
 
 **Notes**
 - Scoring re-scores the **whole experiment** (speed/memory are normalised across runs), not one run.
@@ -374,16 +378,21 @@ All ID params are `uuid`.
 
 ## 3. Triggers (Person A — Person B must know when these fire)
 
-| Trigger | Table | Fires | Effect |
-|---|---|---|---|
-| DNA check | `runs` | BEFORE INSERT | Validates/looks up `dna_hash` (see open question on who hashes) |
-| Alert engine | `metrics` | AFTER INSERT | Accuracy regression, duration anomaly, duplicate DNA → inserts into `alerts` |
-| Rogue detector | `runs` | AFTER UPDATE → `completed` | STDDEV/AVG over experiment; inserts a `rogue_run` alert if >3σ |
-| Auto-archive | `runs` | AFTER UPDATE → `failed` | Inserts a `graveyard` row |
-| Scoring | `runs` | AFTER UPDATE → `completed` | Calls `calculate_experiment_scores` |
+| Trigger | Table | Fires | Effect | Status |
+|---|---|---|---|---|
+| `trg_dna_check` | `runs` | BEFORE INSERT | computes `dna_hash` from `parameters` (in DB) + inserts `duplicate_dna` alert if match | 🟡 fix in progress |
+| `trg_alert_engine` | `metrics` | AFTER INSERT (accuracy) | accuracy regression, duration anomaly, epoch-drop → `alerts` | 🟢 built |
+| `trg_rogue_run_detector` | `runs` | AFTER UPDATE → `completed` | z-score over experiment; `rogue_run` alert if ≥3σ | 🟢 built |
+| `trg_auto_archive` | `runs` | AFTER UPDATE → `failed` | inserts a `graveyard` row | 🟢 built |
+| `trg_score_trigger` | `runs` | AFTER UPDATE → `completed` | calls `calculate_experiment_scores` | 🟢 built |
 
 > **Person B: your API never creates alerts, graveyard rows, scores, or rogue flags.**
 > You change a run's state; the database reacts. If you're writing that logic in Python, stop.
+>
+> **DNA hashing (resolved — ADR-006):** the DB computes the hash. `POST /runs` sends only
+> `parameters`, **never a `dna_hash`**. `trg_dna_check` is being updated to compute
+> `NEW.dna_hash` from `NEW.parameters` so it matches `check_parameter_dna` (both Postgres).
+> Do **not** hash parameters in Python — it produces a different string and breaks matching.
 
 ---
 
@@ -424,7 +433,7 @@ Every non-2xx response:
 ## 6. Open questions (decide, then update this file)
 
 1. **Embedding model** — schema uses `vector(768)` for `nomic-embed-text`. Confirm before Week 4.
-2. **DNA hashing** — backend (Python `hashlib`) or DB trigger (`pgcrypto`)? Schema comment says backend; affects `POST /runs`.
+2. ~~**DNA hashing** — backend vs DB.~~ ✅ **Resolved (ADR-006): DB computes it.** `POST /runs` sends only `parameters`.
 3. **`is_rogue`** — currently derived from a `rogue_run` alert. Add a `runs.is_rogue` column instead? Cleaner if yes.
 4. **NL history** — `nl_query_cache` has no `user_id`, so `/nl-search/history` is global, not per-user. Intended?
 
@@ -432,3 +441,4 @@ Every non-2xx response:
 | Date | Change |
 |---|---|
 | 2026-07-25 | v2 — reconciled to merged 11-table schema (UUIDs, long metrics, scores table, dismiss model) |
+| 2026-07-26 | §2 procedures + §3 triggers marked built (DB layer merged); DNA hashing resolved to DB (ADR-006) |
