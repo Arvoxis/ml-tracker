@@ -1,26 +1,27 @@
-"""Auth endpoints — thin wrappers over Supabase Auth (API-CONTRACTS §1.2).
+"""Auth endpoints — thin wrappers over the auth service (API-CONTRACTS §1.2).
 
 These are the only endpoints (besides /health) that DON'T require a token —
-they're how you get one. Stubs for now.
+they're how you get one.
 """
 from fastapi import APIRouter, Depends
 
 from deps import CurrentUser, get_current_user
-from schemas.user import LoginRequest, RegisterRequest
+from schemas.user import LoginRequest, RegisterRequest, TokenResponse, UserOut
+from services import auth_service
 
 router = APIRouter()
 
 
-@router.post("/register", status_code=201)
+@router.post("/register", response_model=TokenResponse, status_code=201)
 def register(body: RegisterRequest):
-    return {"todo": "create auth user + profile row, return token", "email": body.email}
+    return auth_service.register_user(body)
 
 
-@router.post("/login")
+@router.post("/login", response_model=TokenResponse)
 def login(body: LoginRequest):
-    return {"todo": "sign in via Supabase Auth, return token", "email": body.email}
+    return auth_service.login_user(body)
 
 
-@router.get("/me")
+@router.get("/me", response_model=UserOut)
 def me(user: CurrentUser = Depends(get_current_user)):
-    return {"todo": "return current user profile", "user_id": user.id}
+    return auth_service.get_profile(user.id, user.token)

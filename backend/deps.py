@@ -4,26 +4,29 @@ get_current_user is the keystone: the single gate every protected endpoint
 reuses via `Depends(get_current_user)`. It
 
   1. pulls the Bearer token off the Authorization header,
-  2. verifies it against Supabase's JWT secret (HS256),
+  2. verifies its signature,
   3. returns a small CurrentUser carrying the id, email, and the raw token.
 
-We verify LOCALLY with the shared secret instead of calling Supabase on every
-request — no network round-trip per API call. The raw token is kept on
-CurrentUser so an endpoint can build a user-scoped Supabase client
-(db.get_user_client) and let RLS do the access control.
+Supabase can sign user JWTs two ways:
+  * ES256 / RS256 (asymmetric)  — the modern default. Verified against the
+    project's PUBLIC keys, fetched from the JWKS endpoint. THIS project uses
+    ES256.
+  * HS256 (symmetric, legacy)   — verified with the shared JWT secret.
 
-Note: this assumes Supabase's classic HS256 JWT (Project Settings > API > JWT
-secret). If the project is switched to asymmetric keys (RS256/ES256), verify
-against the JWKS endpoint instead.
+We detect the algorithm from the token header and verify accordingly, so it
+works either way. The raw token is kept on CurrentUser so an endpoint can build
+a user-scoped Supabase client (db.get_user_client) and let RLS enforce access.
 """
+from functools import lru_cache
+
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jwt import PyJWKClient
 from pydantic import BaseModel
 
 from config import settings
 
-# auto_error=True → a missing/malformed Authorization header 401s automatically.
 _bearer = HTTPBearer(auto_error=True)
 
 
@@ -33,19 +36,32 @@ class CurrentUser(BaseModel):
     token: str         # raw JWT, for building a user-scoped Supabase client
 
 
+@lru_cache
+def _jwks_client() -> PyJWKClient:
+    # Supabase publishes its signing public keys here. PyJWKClient fetches and
+    # caches them, and picks the right key per token using the header "kid".
+    return PyJWKClient(f"{settings.supabase_url}/auth/v1/.well-known/jwks.json")
+
+
+def _verify(token: str) -> dict:
+    alg = jwt.get_unverified_header(token).get("alg", "")
+    if alg.startswith(("ES", "RS")):
+        # Asymmetric: verify against the public key from JWKS.
+        signing_key = _jwks_client().get_signing_key_from_jwt(token).key
+        return jwt.decode(token, signing_key, algorithms=[alg], audience="authenticated")
+    # Symmetric legacy: verify with the shared secret.
+    return jwt.decode(
+        token, settings.supabase_jwt_secret, algorithms=["HS256"], audience="authenticated"
+    )
+
+
 def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(_bearer),
 ) -> CurrentUser:
     token = credentials.credentials
     try:
-        payload = jwt.decode(
-            token,
-            settings.supabase_jwt_secret,
-            algorithms=["HS256"],
-            audience="authenticated",  # the audience Supabase stamps on user tokens
-        )
-    except jwt.PyJWTError as exc:
-        # TODO: once we add the {detail, code} error handler, raise the envelope.
+        payload = _verify(token)
+    except Exception as exc:  # invalid signature, expired, wrong audience, etc.
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",

@@ -16,6 +16,13 @@ class ProjectCreate(BaseModel):
     domain: str | None = None
 
 
+class ProjectUpdate(BaseModel):
+    # All optional — PATCH only touches the fields the client actually sends.
+    name: str | None = None
+    description: str | None = None
+    domain: str | None = None
+
+
 class ProjectOut(BaseModel):
     id: str
     name: str

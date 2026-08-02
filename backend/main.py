@@ -8,10 +8,12 @@ Then open http://localhost:8000/docs to see the whole API surface.
 This file does three things: create the app, allow the React dev server to call
 it (CORS), and mount every feature router under /api.
 """
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from config import settings
+from errors import APIError
 from routers import (
     alerts,
     annotations,
@@ -39,6 +41,16 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(APIError)
+async def handle_api_error(request: Request, exc: APIError):
+    """Turn any APIError raised in the app into the {detail, code} envelope
+    from API-CONTRACTS §5, with the intended HTTP status."""
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.detail, "code": exc.code},
+    )
 
 
 @app.get("/health", tags=["health"])
