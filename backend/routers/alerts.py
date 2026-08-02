@@ -1,25 +1,26 @@
-"""Alert endpoints (API-CONTRACTS §1.8).
-
-Read + dismiss only. Alerts are CREATED by database triggers, never here.
-"""
+"""Alert endpoints (API-CONTRACTS §1.8). Read + dismiss only."""
 from fastapi import APIRouter, Depends
 
 from deps import CurrentUser, get_current_user
+from services import alerts_service
 
 router = APIRouter()
 
 
 @router.get("")
-def list_alerts(active: bool = True, experiment_id: str | None = None,
-                user: CurrentUser = Depends(get_current_user)):
-    return {"todo": "list alerts (active = dismissed_at IS NULL)", "active": active}
+def list_alerts(
+    active: bool = True,
+    experiment_id: str | None = None,
+    user: CurrentUser = Depends(get_current_user),
+):
+    return alerts_service.list_alerts(user.token, active, experiment_id)
 
 
 @router.patch("/dismiss-all")
 def dismiss_all(user: CurrentUser = Depends(get_current_user)):
-    return {"todo": "set dismissed_at on all active alerts"}
+    return alerts_service.dismiss_all(user.token)
 
 
 @router.patch("/{alert_id}/dismiss")
 def dismiss(alert_id: str, user: CurrentUser = Depends(get_current_user)):
-    return {"todo": "set dismissed_at = now()", "alert_id": alert_id}
+    return alerts_service.dismiss(user.token, alert_id)
