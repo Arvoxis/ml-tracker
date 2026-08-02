@@ -30,6 +30,14 @@ class Settings(BaseSettings):
     # --- Server ---
     cors_origins: str = "http://localhost:5173"
 
+    # --- NL Search (Ollama + read-only SQL execution) ---
+    ollama_host: str = "http://localhost:11434"
+    ollama_model: str = "llama3"              # Text-to-SQL generation
+    ollama_embed_model: str = "nomic-embed-text"  # 768-dim, matches schema
+    # Connection string for a SELECT-only Postgres role. LLM-generated SQL runs
+    # here, so even a bypassed filter cannot write. Empty → NL search disabled.
+    database_url_readonly: str = ""
+
     @property
     def cors_origins_list(self) -> list[str]:
         """CORS_ORIGINS is a comma-separated string in .env; CORS wants a list."""
