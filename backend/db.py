@@ -31,6 +31,13 @@ def get_admin_client() -> Client:
     return create_client(settings.supabase_url, settings.supabase_service_role_key)
 
 
+@lru_cache
+def get_anon_client() -> Client:
+    """Plain anon client with no user attached. Used for the public auth flow
+    (sign up / sign in), before a user has a token."""
+    return create_client(settings.supabase_url, settings.supabase_anon_key)
+
+
 def get_user_client(access_token: str) -> Client:
     """Client scoped to the user's JWT so RLS applies as that user."""
     client = create_client(settings.supabase_url, settings.supabase_anon_key)

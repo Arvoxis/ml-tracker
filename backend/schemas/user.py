@@ -28,5 +28,6 @@ class UserOut(BaseModel):
 
 class TokenResponse(BaseModel):
     user: UserOut
-    access_token: str
+    # None when email confirmation is enabled (no session issued until confirmed).
+    access_token: str | None = None
     token_type: str = "bearer"
