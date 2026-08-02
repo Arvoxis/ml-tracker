@@ -37,30 +37,28 @@ DECLARE
     v_experiment_id     UUID;
     v_user_id           UUID;
 BEGIN
-    -- Only check if dna_hash is provided
+    -- Compute hash if backend didn't send one
     IF NEW.dna_hash IS NULL THEN
-        RETURN NEW;
+        NEW.dna_hash := encode(
+            digest(NEW.parameters::text, 'sha256'),
+            'hex'
+        );
     END IF;
 
     v_experiment_id := NEW.experiment_id;
     v_user_id       := NEW.user_id;
 
-    -- Look for a previous run in the same experiment with the same hash
     SELECT id INTO v_existing_run_id
     FROM public.runs
     WHERE experiment_id = v_experiment_id
       AND dna_hash      = NEW.dna_hash
       AND status        NOT IN ('failed', 'archived')
+      AND id            != NEW.id
     LIMIT 1;
 
-    -- If duplicate found, insert a warning alert
     IF v_existing_run_id IS NOT NULL THEN
         INSERT INTO public.alerts (
-            run_id,
-            experiment_id,
-            user_id,
-            alert_type,
-            message
+            run_id, experiment_id, user_id, alert_type, message
         ) VALUES (
             NEW.id,
             v_experiment_id,
@@ -72,10 +70,10 @@ BEGIN
         );
     END IF;
 
-    -- Always allow the insert to proceed
     RETURN NEW;
 END;
 $$;
+
 
 CREATE TRIGGER trg_dna_check
     BEFORE INSERT ON public.runs
