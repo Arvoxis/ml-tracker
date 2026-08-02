@@ -49,7 +49,7 @@ async def handle_api_error(request: Request, exc: APIError):
     from API-CONTRACTS §5, with the intended HTTP status."""
     return JSONResponse(
         status_code=exc.status_code,
-        content={"detail": exc.detail, "code": exc.code},
+        content={"detail": exc.detail, "code": exc.code, **exc.extra},
     )
 
 

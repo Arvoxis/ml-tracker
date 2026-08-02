@@ -12,3 +12,4 @@ PyJWT[crypto]==2.13.0       # verify the Supabase JWT in the auth dependency
 httpx==0.28.1               # async HTTP client (Ollama in Week 4)
 python-multipart==0.0.32    # parse login form data (OAuth2 password flow)
 email-validator==2.3.0      # validate EmailStr fields
+psycopg[binary]==3.3.4      # read-only Postgres connection for NL-search SQL execution

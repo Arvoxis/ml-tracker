@@ -2,19 +2,17 @@
 
 Raise `APIError` anywhere in the code; the handler registered in main.py turns
 it into the standard `{detail, code}` JSON envelope from API-CONTRACTS §5, with
-the right HTTP status. This keeps every error response in the app consistent.
+the right HTTP status. `extra` merges additional fields into the response body
+(e.g. the offending `sql` for an UNSAFE_SQL error, per §1.11).
 """
 
 
 class APIError(Exception):
-    """A deliberate, client-facing error.
-
-    Example:
-        raise APIError(404, "NOT_FOUND", "Project not found")
-    """
-
-    def __init__(self, status_code: int, code: str, detail: str):
+    def __init__(
+        self, status_code: int, code: str, detail: str, extra: dict | None = None
+    ):
         self.status_code = status_code
         self.code = code
         self.detail = detail
+        self.extra = extra or {}
         super().__init__(detail)
