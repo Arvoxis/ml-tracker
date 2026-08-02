@@ -1,0 +1,38 @@
+export const mockAlerts = [
+  {
+    id: 'a1',
+    run_id: '3',
+    run_name: 'Batch 128 Test',
+    alert_type: 'accuracy_regression',
+    message: 'Accuracy dropped below personal best (0.60 vs 0.78)',
+    created_at: '2026-07-28T10:00:00Z',
+    dismissed_at: null,
+  },
+  {
+    id: 'a2',
+    run_id: '2',
+    run_name: 'LR 0.001 - SGD',
+    alert_type: 'duration_anomaly',
+    message: 'Run duration is 3x the experiment average',
+    created_at: '2026-07-28T11:30:00Z',
+    dismissed_at: null,
+  },
+  {
+    id: 'a3',
+    run_id: '4',
+    run_name: 'Baseline Run',
+    alert_type: 'duplicate_dna',
+    message: 'Identical parameters to run "LR 0.01 - Adam"',
+    created_at: '2026-07-27T09:00:00Z',
+    dismissed_at: null,
+  },
+  {
+    id: 'a4',
+    run_id: '1',
+    run_name: 'LR 0.01 - Adam',
+    alert_type: 'rogue_run',
+    message: 'Accuracy is 3.2 standard deviations from experiment mean',
+    created_at: '2026-07-26T15:00:00Z',
+    dismissed_at: null,
+  },
+]
