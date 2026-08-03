@@ -1,0 +1,57 @@
+# ML Experiment Tracker — the whole stack in one command:
+#     docker compose up --build
+#
+# Services: backend (FastAPI) · frontend (React/Vite) · ollama (local LLM).
+# Supabase is HOSTED — not containerised. The backend reaches it via backend/.env.
+#
+# Requires (both gitignored):
+#   - backend/.env  — Supabase keys, DATABASE_URL_READONLY
+#   - .env (root)   — VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY for the frontend
+#                     (same public URL + anon key as in backend/.env)
+# See DOCKER.md.
+
+services:
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    env_file:
+      - ./backend/.env
+    environment:
+      # Inside the compose network Ollama is reachable by service name, not
+      # localhost — this overrides the OLLAMA_HOST default from .env.
+      - OLLAMA_HOST=http://ollama:11434
+    depends_on:
+      - ollama
+    restart: unless-stopped
+
+  frontend:
+    image: node:20-alpine
+    working_dir: /app
+    volumes:
+      - ./frontend:/app
+      # Named volume so node_modules persists and isn't clobbered by the mount.
+      - frontend_node_modules:/app/node_modules
+    ports:
+      - "5173:5173"
+    environment:
+      # Vite exposes VITE_-prefixed env vars to the browser bundle.
+      - VITE_SUPABASE_URL=${VITE_SUPABASE_URL}
+      - VITE_SUPABASE_ANON_KEY=${VITE_SUPABASE_ANON_KEY}
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
+    depends_on:
+      - backend
+
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      # Named volume so pulled models persist across restarts — never
+      # re-download gigabytes (critical for demo-day reliability).
+      - ollama_models:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  ollama_models:
+  frontend_node_modules:
