@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     ollama_host: str = "http://localhost:11434"
     ollama_model: str = "llama3"              # Text-to-SQL generation
     ollama_embed_model: str = "nomic-embed-text"  # 768-dim, matches schema
+    # Set to 0 to force CPU inference (works around GPU/CUDA errors). None =
+    # let Ollama decide (use GPU if available).
+    ollama_num_gpu: int | None = None
     # Connection string for a SELECT-only Postgres role. LLM-generated SQL runs
     # here, so even a bypassed filter cannot write. Empty → NL search disabled.
     database_url_readonly: str = ""

@@ -68,11 +68,12 @@ def _build_prompt(question: str) -> str:
 
 
 def _call_ollama(prompt: str) -> str:
+    payload = {"model": settings.ollama_model, "prompt": prompt, "stream": False}
+    if settings.ollama_num_gpu is not None:
+        payload["options"] = {"num_gpu": settings.ollama_num_gpu}
     try:
         resp = httpx.post(
-            f"{settings.ollama_host}/api/generate",
-            json={"model": settings.ollama_model, "prompt": prompt, "stream": False},
-            timeout=60,
+            f"{settings.ollama_host}/api/generate", json=payload, timeout=120
         )
         resp.raise_for_status()
     except httpx.HTTPError as exc:
