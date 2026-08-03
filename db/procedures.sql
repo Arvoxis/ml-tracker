@@ -457,7 +457,7 @@ BEGIN
     )
     SELECT id INTO v_root_id
     FROM find_root
-    WHERE parent_run_id IS NULL
+    WHERE find_root.parent_run_id IS NULL
     LIMIT 1;
 
     -- If no root found (orphan run), use the run itself as root
