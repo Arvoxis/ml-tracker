@@ -43,15 +43,43 @@ def _jwks_client() -> PyJWKClient:
     return PyJWKClient(f"{settings.supabase_url}/auth/v1/.well-known/jwks.json")
 
 
+def _signing_key(token: str, attempts: int = 3):
+    """Fetch the JWKS public key, retrying on transient failures. The first
+    fetch after a cold start occasionally blips on the network; retrying with a
+    fresh client self-heals it instead of 401-ing a valid token."""
+    last_exc = None
+    for _ in range(attempts):
+        try:
+            return _jwks_client().get_signing_key_from_jwt(token).key
+        except Exception as exc:  # network / JWKS fetch failure
+            last_exc = exc
+            _jwks_client.cache_clear()  # force a fresh client + refetch
+    raise last_exc
+
+
+# Tolerate small clock skew between this machine and Supabase's servers, so a
+# token whose iat is a few seconds "in the future" isn't wrongly rejected.
+_LEEWAY = 60
+
+
 def _verify(token: str) -> dict:
     alg = jwt.get_unverified_header(token).get("alg", "")
     if alg.startswith(("ES", "RS")):
-        # Asymmetric: verify against the public key from JWKS.
-        signing_key = _jwks_client().get_signing_key_from_jwt(token).key
-        return jwt.decode(token, signing_key, algorithms=[alg], audience="authenticated")
+        # Asymmetric: verify against the public key from JWKS (with retry).
+        return jwt.decode(
+            token,
+            _signing_key(token),
+            algorithms=[alg],
+            audience="authenticated",
+            leeway=_LEEWAY,
+        )
     # Symmetric legacy: verify with the shared secret.
     return jwt.decode(
-        token, settings.supabase_jwt_secret, algorithms=["HS256"], audience="authenticated"
+        token,
+        settings.supabase_jwt_secret,
+        algorithms=["HS256"],
+        audience="authenticated",
+        leeway=_LEEWAY,
     )
 
 
