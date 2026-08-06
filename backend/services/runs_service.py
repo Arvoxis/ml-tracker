@@ -5,6 +5,7 @@ and the DB's trg_dna_check computes/stores the hash. State changes on runs
 (metric insert, complete, fail) fire DB triggers; we never create alerts,
 scores, or graveyard rows ourselves.
 """
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 from db import get_user_client
@@ -167,27 +168,37 @@ def list_runs(
 
     run_ids = [r["id"] for r in runs]
 
-    rogue_rows = (
-        client.table("alerts")
-        .select("run_id")
-        .eq("alert_type", "rogue_run")
-        .in_("run_id", run_ids)
-        .execute()
-        .data
-        or []
-    )
-    rogue_ids = {a["run_id"] for a in rogue_rows}
+    # These two lookups are independent — run them in parallel so we pay one
+    # network round-trip to Supabase instead of two (matters on a slow link).
+    def q_rogue():
+        return (
+            client.table("alerts")
+            .select("run_id")
+            .eq("alert_type", "rogue_run")
+            .in_("run_id", run_ids)
+            .execute()
+            .data
+            or []
+        )
 
-    # Latest value per (run, metric_name): iterate epoch-ascending so the last wins.
-    metric_rows = (
-        client.table("metrics")
-        .select("run_id, metric_name, metric_value, epoch")
-        .in_("run_id", run_ids)
-        .order("epoch")
-        .execute()
-        .data
-        or []
-    )
+    def q_metrics():
+        # Latest value per (run, metric_name): epoch-ascending so the last wins.
+        return (
+            client.table("metrics")
+            .select("run_id, metric_name, metric_value, epoch")
+            .in_("run_id", run_ids)
+            .order("epoch")
+            .execute()
+            .data
+            or []
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        f_rogue, f_metrics = ex.submit(q_rogue), ex.submit(q_metrics)
+        rogue_rows = f_rogue.result()
+        metric_rows = f_metrics.result()
+
+    rogue_ids = {a["run_id"] for a in rogue_rows}
     latest: dict[tuple[str, str], float] = {}
     for m in metric_rows:
         latest[(m["run_id"], m["metric_name"])] = m["metric_value"]
@@ -236,15 +247,48 @@ def get_run(token: str, run_id: str) -> dict:
         score = score[0] if score else None
     run["score"] = score
 
-    metric_rows = (
-        client.table("metrics")
-        .select("metric_name, epoch, metric_value")
-        .eq("run_id", run_id)
-        .order("epoch")
-        .execute()
-        .data
-        or []
-    )
+    # The four detail lookups below are independent of each other — fetch them
+    # concurrently so RunDetail pays one round-trip's worth of latency, not four.
+    def q_metrics():
+        return (
+            client.table("metrics")
+            .select("metric_name, epoch, metric_value")
+            .eq("run_id", run_id)
+            .order("epoch")
+            .execute()
+            .data
+            or []
+        )
+
+    def q_alerts():
+        return (
+            client.table("alerts")
+            .select("id, alert_type, message, dismissed_at, created_at")
+            .eq("run_id", run_id)
+            .order("created_at")
+            .execute()
+            .data
+            or []
+        )
+
+    def q_annotations():
+        return (
+            client.table("annotations").select("id", count="exact").eq("run_id", run_id).execute()
+        )
+
+    def q_graveyard():
+        return client.table("graveyard").select("*").eq("run_id", run_id).execute()
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        f_metrics = ex.submit(q_metrics)
+        f_alerts = ex.submit(q_alerts)
+        f_ann = ex.submit(q_annotations)
+        f_gy = ex.submit(q_graveyard)
+        metric_rows = f_metrics.result()
+        alerts = f_alerts.result()
+        ann = f_ann.result()
+        gy = f_gy.result()
+
     history: dict[str, list] = {}
     for m in metric_rows:
         history.setdefault(m["metric_name"], []).append(
@@ -252,27 +296,9 @@ def get_run(token: str, run_id: str) -> dict:
         )
     run["metric_history"] = [{"metric_name": k, "points": v} for k, v in history.items()]
 
-    alerts = (
-        client.table("alerts")
-        .select("id, alert_type, message, dismissed_at, created_at")
-        .eq("run_id", run_id)
-        .order("created_at")
-        .execute()
-        .data
-        or []
-    )
     run["alerts"] = alerts
     run["is_rogue"] = any(a["alert_type"] == "rogue_run" for a in alerts)
-
-    ann = (
-        client.table("annotations")
-        .select("id", count="exact")
-        .eq("run_id", run_id)
-        .execute()
-    )
     run["annotation_count"] = ann.count if ann.count is not None else len(ann.data or [])
-
-    gy = client.table("graveyard").select("*").eq("run_id", run_id).execute()
     run["graveyard"] = gy.data[0] if gy.data else None
     return run
 

@@ -1,23 +1,8 @@
 import { useState, useEffect } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { RUN_STATUS } from '../constants/constants'
 import Modal from '../components/Modal'
+import { StatusBadge } from '../components/StatusBadge'
 import { getRuns, checkDna, createRun } from '../services/runs'
-
-function StatusBadge({ status }) {
-  const colors = {
-    [RUN_STATUS.COMPLETED]: 'green',
-    [RUN_STATUS.RUNNING]: 'blue',
-    [RUN_STATUS.FAILED]: 'red',
-    [RUN_STATUS.PENDING]: 'gray',
-    [RUN_STATUS.ARCHIVED]: 'gray',
-  }
-  return (
-    <span style={{ color: colors[status] || 'black', fontWeight: 'bold' }}>
-      {status}
-    </span>
-  )
-}
 
 function ExperimentRuns() {
   const { experimentId } = useParams()
@@ -25,12 +10,10 @@ function ExperimentRuns() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
-  // Run creation modal state
   const [isRunModalOpen, setIsRunModalOpen] = useState(false)
   const [runName, setRunName] = useState('')
   const [paramRows, setParamRows] = useState([{ key: '', value: '' }])
 
-  // DNA duplicate warning modal state
   const [isDnaWarningOpen, setIsDnaWarningOpen] = useState(false)
   const [duplicateRun, setDuplicateRun] = useState(null)
 
@@ -64,8 +47,7 @@ function ExperimentRuns() {
       if (row.key.trim() !== '') {
         const rawValue = row.value.trim()
         const numericValue = Number(rawValue)
-        obj[row.key.trim()] =
-          rawValue !== '' && !isNaN(numericValue) ? numericValue : rawValue
+        obj[row.key.trim()] = rawValue !== '' && !isNaN(numericValue) ? numericValue : rawValue
       }
     })
     return obj
@@ -75,7 +57,6 @@ function ExperimentRuns() {
     e.preventDefault()
     const parameters = buildParametersObject()
     try {
-      // Real DNA check against the backend (the DB computes the hash).
       const dna = await checkDna(experimentId, parameters)
       if (dna.duplicate) {
         setDuplicateRun(dna.original_run)
@@ -91,10 +72,8 @@ function ExperimentRuns() {
   const doCreateRun = async (parameters) => {
     try {
       await createRun({ experiment_id: experimentId, name: runName, parameters })
-      setIsRunModalOpen(false)
-      setIsDnaWarningOpen(false)
-      setRunName('')
-      setParamRows([{ key: '', value: '' }])
+      setIsRunModalOpen(false); setIsDnaWarningOpen(false)
+      setRunName(''); setParamRows([{ key: '', value: '' }])
       loadRuns()
     } catch (err) {
       setError(err.message || 'Failed to create run')
@@ -103,113 +82,102 @@ function ExperimentRuns() {
 
   const handleConfirmDuplicate = () => doCreateRun(buildParametersObject())
 
-  if (loading) return <p>Loading runs…</p>
-
   return (
-    <div>
-      <h1>Runs for Experiment</h1>
-      <button onClick={() => setIsRunModalOpen(true)}>+ Log New Run</button>
-      {' '}<Link to={`/leaderboard`}>View Leaderboard</Link>
+    <div className="page">
+      <div className="page-head head-row">
+        <div>
+          <p className="eyebrow">Experiment · Runs</p>
+          <h1>Run Log</h1>
+        </div>
+        <div className="page-actions">
+          <Link to="/leaderboard" className="btn btn-ghost">Leaderboard</Link>
+          <button className="btn btn-primary" onClick={() => setIsRunModalOpen(true)}>+ Log New Run</button>
+        </div>
+      </div>
 
-      {error && <p style={{ color: 'red' }}>{error}</p>}
+      {error && <div className="banner banner-error">{error}</div>}
 
-      {runs.length === 0 ? (
-        <p>No runs yet in this experiment.</p>
+      {loading ? (
+        <div>{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton sk-row" />)}</div>
+      ) : runs.length === 0 ? (
+        <div className="card empty">
+          <div className="empty-mark">▤</div>
+          <h3>No runs yet</h3>
+          <p className="muted">Log a run to start tracking metrics and scores.</p>
+          <button className="btn btn-primary mt" onClick={() => setIsRunModalOpen(true)}>+ Log New Run</button>
+        </div>
       ) : (
-        <table border="1" cellPadding="8">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Status</th>
-              <th>Learning Rate</th>
-              <th>Batch Size</th>
-              <th>Duration (s)</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {runs.map((run) => (
-              <tr key={run.id}>
-                <td>
-                  {run.name}
-                  {run.is_rogue && <span style={{ color: 'purple' }}> ⚠ rogue</span>}
-                </td>
-                <td><StatusBadge status={run.status} /></td>
-                <td>{run.parameters?.learning_rate ?? '—'}</td>
-                <td>{run.parameters?.batch_size ?? '—'}</td>
-                <td>{run.duration_seconds ?? '—'}</td>
-                <td><Link to={`/runs/${run.id}`}>View</Link></td>
+        <div className="table-wrap reveal">
+          <table className="data">
+            <thead>
+              <tr>
+                <th>Run</th><th>Status</th><th>Learning Rate</th><th>Batch Size</th><th>Duration</th><th>Score</th><th></th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {runs.map((run) => (
+                <tr key={run.id}>
+                  <td>
+                    <div className="row" style={{ gap: 8 }}>
+                      <span style={{ fontWeight: 600 }}>{run.name}</span>
+                      {run.is_rogue && <span className="badge badge-rogue">rogue</span>}
+                    </div>
+                  </td>
+                  <td><StatusBadge status={run.status} /></td>
+                  <td className="num">{run.parameters?.learning_rate ?? '—'}</td>
+                  <td className="num">{run.parameters?.batch_size ?? '—'}</td>
+                  <td className="num">{run.duration_seconds != null ? `${run.duration_seconds}s` : '—'}</td>
+                  <td className="num" style={{ color: run.composite_score != null ? 'var(--signal)' : 'var(--text-faint)' }}>
+                    {run.composite_score != null ? Number(run.composite_score).toFixed(3) : '—'}
+                  </td>
+                  <td><Link to={`/runs/${run.id}`} className="btn btn-ghost btn-sm">View →</Link></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
 
-      {/* Run creation modal */}
-      <Modal
-        isOpen={isRunModalOpen}
-        onClose={() => setIsRunModalOpen(false)}
-        title="Log New Run"
-      >
+      {/* Log New Run */}
+      <Modal isOpen={isRunModalOpen} onClose={() => setIsRunModalOpen(false)} title="Log New Run">
         <form onSubmit={handleSubmitRun}>
-          <div>
-            <label>Run Name</label>
-            <input
-              type="text"
-              value={runName}
-              onChange={(e) => setRunName(e.target.value)}
-              required
-            />
+          <div className="field">
+            <label className="label">Run Name</label>
+            <input type="text" value={runName} onChange={(e) => setRunName(e.target.value)} placeholder="sgd lr=0.01" required />
           </div>
 
-          <h4>Parameters</h4>
+          <label className="label">Parameters</label>
           {paramRows.map((row, index) => (
-            <div key={index} style={{ display: 'flex', gap: '8px', marginBottom: '4px' }}>
-              <input
-                type="text"
-                placeholder="key (e.g. learning_rate)"
-                value={row.key}
-                onChange={(e) => updateParamRow(index, 'key', e.target.value)}
-              />
-              <input
-                type="text"
-                placeholder="value (e.g. 0.01)"
-                value={row.value}
-                onChange={(e) => updateParamRow(index, 'value', e.target.value)}
-              />
-              <button type="button" onClick={() => removeParamRow(index)}>
-                Remove
-              </button>
+            <div key={index} className="row" style={{ gap: 8, marginBottom: 8 }}>
+              <input type="text" placeholder="key" value={row.key} onChange={(e) => updateParamRow(index, 'key', e.target.value)} />
+              <input type="text" placeholder="value" value={row.value} onChange={(e) => updateParamRow(index, 'value', e.target.value)} />
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => removeParamRow(index)}>✕</button>
             </div>
           ))}
-          <button type="button" onClick={addParamRow}>+ Add Parameter</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={addParamRow}>+ Add Parameter</button>
 
-          <div style={{ marginTop: '16px' }}>
-            <button type="submit">Create Run</button>
-          </div>
+          <button type="submit" className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', marginTop: 18 }}>Create Run</button>
         </form>
       </Modal>
 
-      {/* DNA duplicate warning modal */}
-      <Modal
-        isOpen={isDnaWarningOpen}
-        onClose={() => setIsDnaWarningOpen(false)}
-        title="Duplicate Parameters Detected"
-      >
+      {/* DNA duplicate warning */}
+      <Modal isOpen={isDnaWarningOpen} onClose={() => setIsDnaWarningOpen(false)} title="Duplicate Parameters">
         {duplicateRun && (
           <div>
-            <p>A run with these exact parameters already exists:</p>
-            <p>
-              Run id: <Link to={`/runs/${duplicateRun.id}`}>{duplicateRun.id}</Link><br />
-              Created: {duplicateRun.created_at
-                ? new Date(duplicateRun.created_at).toLocaleString()
-                : '—'}<br />
-              {duplicateRun.composite_score != null &&
-                `Composite score: ${Number(duplicateRun.composite_score).toFixed(3)}`}
-            </p>
-            <p>Do you want to create this run anyway?</p>
-            <button onClick={handleConfirmDuplicate}>Confirm Anyway</button>{' '}
-            <button onClick={() => setIsDnaWarningOpen(false)}>Cancel</button>
+            <div className="banner banner-error" style={{ background: 'var(--warn-bg)', color: 'var(--warn)', border: '1px solid rgba(251,191,36,.3)' }}>
+              A run with these exact parameters already exists.
+            </div>
+            <div className="stack" style={{ fontSize: 13.5 }}>
+              <div className="row-between"><span className="muted">Run id</span><Link to={`/runs/${duplicateRun.id}`} className="mono" style={{ color: 'var(--signal)' }}>{String(duplicateRun.id).slice(0, 8)}</Link></div>
+              <div className="row-between"><span className="muted">Created</span><span className="mono">{duplicateRun.created_at ? new Date(duplicateRun.created_at).toLocaleString() : '—'}</span></div>
+              {duplicateRun.composite_score != null && (
+                <div className="row-between"><span className="muted">Composite score</span><span className="mono" style={{ color: 'var(--signal)' }}>{Number(duplicateRun.composite_score).toFixed(3)}</span></div>
+              )}
+            </div>
+            <div className="row mt-lg" style={{ gap: 10 }}>
+              <button className="btn btn-primary grow" style={{ justifyContent: 'center' }} onClick={handleConfirmDuplicate}>Create Anyway</button>
+              <button className="btn btn-ghost grow" style={{ justifyContent: 'center' }} onClick={() => setIsDnaWarningOpen(false)}>Cancel</button>
+            </div>
           </div>
         )}
       </Modal>

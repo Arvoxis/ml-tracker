@@ -5,37 +5,30 @@ import { getProjects, createProject } from '../services/projects'
 import { getExperiments, createExperiment } from '../services/experiments'
 
 function Dashboard() {
-  // --- projects: loaded from the API on mount ---
   const [projects, setProjects] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
   const [expandedProjectId, setExpandedProjectId] = useState(null)
-  // Experiments are a SEPARATE endpoint, fetched lazily when a project is
-  // expanded. Kept in a map: { [projectId]: ExperimentOut[] }.
   const [experimentsByProject, setExperimentsByProject] = useState({})
 
   const navigate = useNavigate()
 
-  // Create Project modal state
   const [isProjectModalOpen, setIsProjectModalOpen] = useState(false)
   const [newProjectName, setNewProjectName] = useState('')
   const [newProjectDescription, setNewProjectDescription] = useState('')
   const [newProjectDomain, setNewProjectDomain] = useState('')
 
-  // Create Experiment modal state
   const [isExperimentModalOpen, setIsExperimentModalOpen] = useState(false)
   const [experimentModalProjectId, setExperimentModalProjectId] = useState(null)
   const [newExperimentName, setNewExperimentName] = useState('')
   const [newExperimentGoalMetric, setNewExperimentGoalMetric] = useState('accuracy')
 
-  // Load the project list once, when the page mounts.
   const loadProjects = async () => {
     setLoading(true)
     setError('')
     try {
-      const data = await getProjects()
-      setProjects(data)
+      setProjects(await getProjects())
     } catch (err) {
       setError(err.message || 'Failed to load projects')
     } finally {
@@ -48,13 +41,11 @@ function Dashboard() {
   }, [])
 
   const toggleExpand = async (projectId) => {
-    // Collapsing — just close it.
     if (expandedProjectId === projectId) {
       setExpandedProjectId(null)
       return
     }
     setExpandedProjectId(projectId)
-    // Fetch this project's experiments the first time it's opened.
     if (experimentsByProject[projectId] === undefined) {
       try {
         const exps = await getExperiments(projectId)
@@ -69,16 +60,10 @@ function Dashboard() {
   const handleCreateProject = async (e) => {
     e.preventDefault()
     try {
-      await createProject({
-        name: newProjectName,
-        description: newProjectDescription,
-        domain: newProjectDomain,
-      })
+      await createProject({ name: newProjectName, description: newProjectDescription, domain: newProjectDomain })
       setIsProjectModalOpen(false)
-      setNewProjectName('')
-      setNewProjectDescription('')
-      setNewProjectDomain('')
-      loadProjects() // refresh so the new project shows up
+      setNewProjectName(''); setNewProjectDescription(''); setNewProjectDomain('')
+      loadProjects()
     } catch (err) {
       setError(err.message || 'Failed to create project')
     }
@@ -88,154 +73,132 @@ function Dashboard() {
     e.preventDefault()
     const projectId = experimentModalProjectId
     try {
-      const created = await createExperiment({
-        project_id: projectId,
-        name: newExperimentName,
-        goal_metric: newExperimentGoalMetric,
-      })
-      // Insert into the already-loaded experiment list for that project.
-      setExperimentsByProject((prev) => ({
-        ...prev,
-        [projectId]: [...(prev[projectId] || []), created],
-      }))
+      const created = await createExperiment({ project_id: projectId, name: newExperimentName, goal_metric: newExperimentGoalMetric })
+      setExperimentsByProject((prev) => ({ ...prev, [projectId]: [...(prev[projectId] || []), created] }))
       setIsExperimentModalOpen(false)
-      setNewExperimentName('')
-      setNewExperimentGoalMetric('accuracy')
+      setNewExperimentName(''); setNewExperimentGoalMetric('accuracy')
     } catch (err) {
       setError(err.message || 'Failed to create experiment')
     }
   }
 
-  if (loading) return <p>Loading projects…</p>
-
   return (
-    <div>
-      <h1>Dashboard</h1>
-      <button onClick={() => setIsProjectModalOpen(true)}>+ Create Project</button>
+    <div className="page">
+      <div className="page-head head-row">
+        <div>
+          <p className="eyebrow">Overview</p>
+          <h1>Projects</h1>
+        </div>
+        <div className="page-actions">
+          <button className="btn btn-primary" onClick={() => setIsProjectModalOpen(true)}>+ New Project</button>
+        </div>
+      </div>
 
-      {error && <p style={{ color: 'red' }}>{error}</p>}
+      {error && <div className="banner banner-error">{error}</div>}
 
-      {projects.length === 0 && !error && (
-        <p>No projects yet — create one to get started.</p>
-      )}
+      {loading ? (
+        <div className="grid grid-auto">
+          {[0, 1, 2].map((i) => <div key={i} className="skeleton sk-row" style={{ height: 132 }} />)}
+        </div>
+      ) : projects.length === 0 ? (
+        <div className="card empty">
+          <div className="empty-mark">◇</div>
+          <h3>No projects yet</h3>
+          <p className="muted">Create your first project to start tracking experiments.</p>
+          <button className="btn btn-primary mt" onClick={() => setIsProjectModalOpen(true)}>+ New Project</button>
+        </div>
+      ) : (
+        <div className="grid grid-auto">
+          {projects.map((project) => {
+            const experiments = experimentsByProject[project.id]
+            const open = expandedProjectId === project.id
+            return (
+              <div key={project.id} className={`card card-hover reveal${open ? '' : ' card-click'}`} style={open ? { gridColumn: '1 / -1' } : undefined}>
+                <div onClick={() => toggleExpand(project.id)} style={{ cursor: 'pointer' }}>
+                  <div className="row-between">
+                    <p className="eyebrow">{project.domain || 'general'}</p>
+                    <span className="mono faint" style={{ fontSize: 12 }}>{open ? '▾' : '▸'}</span>
+                  </div>
+                  <h3 style={{ margin: '10px 0 6px' }}>{project.name}</h3>
+                  <p className="muted" style={{ fontSize: 13.5, minHeight: 20 }}>{project.description || 'No description'}</p>
+                  <div className="row mt" style={{ gap: 8 }}>
+                    <span className="mono faint" style={{ fontSize: 12 }}>
+                      {project.experiment_count} experiment{project.experiment_count === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                </div>
 
-      {projects.map((project) => {
-        const experiments = experimentsByProject[project.id]
-        return (
-          <div
-            key={project.id}
-            style={{ border: '1px solid #ccc', margin: '12px 0', padding: '12px' }}
-          >
-            <div onClick={() => toggleExpand(project.id)} style={{ cursor: 'pointer' }}>
-              <h2>{project.name}</h2>
-              <p>{project.description}</p>
-              <small>
-                Domain: {project.domain || '—'} · {project.experiment_count} experiments
-              </small>
-            </div>
-
-            {expandedProjectId === project.id && (
-              <div style={{ marginTop: '12px', paddingLeft: '16px' }}>
-                <button
-                  onClick={() => {
-                    setExperimentModalProjectId(project.id)
-                    setIsExperimentModalOpen(true)
-                  }}
-                >
-                  + Create Experiment
-                </button>
-
-                {experiments === undefined ? (
-                  <p>Loading experiments…</p>
-                ) : experiments.length === 0 ? (
-                  <p>No experiments yet in this project.</p>
-                ) : (
-                  experiments.map((exp) => (
-                    <div
-                      key={exp.id}
-                      onClick={() => navigate(`/experiments/${exp.id}/runs`)}
-                      style={{
-                        cursor: 'pointer',
-                        border: '1px solid #eee',
-                        padding: '8px',
-                        margin: '8px 0',
-                      }}
-                    >
-                      <strong>{exp.name}</strong> — goal: {exp.goal_metric}
-                      <br />
-                      <small>{exp.run_count} runs</small>
+                {open && (
+                  <div className="mt-lg">
+                    <hr className="divider" />
+                    <div className="row-between mb">
+                      <p className="eyebrow">Experiments</p>
+                      <button className="btn btn-ghost btn-sm" onClick={() => { setExperimentModalProjectId(project.id); setIsExperimentModalOpen(true) }}>
+                        + New Experiment
+                      </button>
                     </div>
-                  ))
+
+                    {experiments === undefined ? (
+                      <div className="loading-line"><span className="spinner" /> Loading experiments…</div>
+                    ) : experiments.length === 0 ? (
+                      <p className="muted" style={{ fontSize: 13.5 }}>No experiments yet in this project.</p>
+                    ) : (
+                      <div className="grid grid-3">
+                        {experiments.map((exp) => (
+                          <div key={exp.id} className="card card-hover card-click" style={{ padding: 16 }} onClick={() => navigate(`/experiments/${exp.id}/runs`)}>
+                            <h4 style={{ marginBottom: 6 }}>{exp.name}</h4>
+                            <div className="row" style={{ gap: 8, fontSize: 12 }}>
+                              <span className="mono faint">goal: {exp.goal_metric}</span>
+                              <span className="faint">·</span>
+                              <span className="mono faint">{exp.run_count} runs</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
-            )}
-          </div>
-        )
-      })}
+            )
+          })}
+        </div>
+      )}
 
-      <Modal
-        isOpen={isProjectModalOpen}
-        onClose={() => setIsProjectModalOpen(false)}
-        title="Create Project"
-      >
+      {/* Create Project */}
+      <Modal isOpen={isProjectModalOpen} onClose={() => setIsProjectModalOpen(false)} title="Create Project">
         <form onSubmit={handleCreateProject}>
-          <div>
-            <label>Name</label>
-            <input
-              type="text"
-              value={newProjectName}
-              onChange={(e) => setNewProjectName(e.target.value)}
-              required
-            />
+          <div className="field">
+            <label className="label">Name</label>
+            <input type="text" value={newProjectName} onChange={(e) => setNewProjectName(e.target.value)} placeholder="Spam Classifier" required />
           </div>
-          <div>
-            <label>Description</label>
-            <input
-              type="text"
-              value={newProjectDescription}
-              onChange={(e) => setNewProjectDescription(e.target.value)}
-            />
+          <div className="field">
+            <label className="label">Description</label>
+            <input type="text" value={newProjectDescription} onChange={(e) => setNewProjectDescription(e.target.value)} placeholder="Optional" />
           </div>
-          <div>
-            <label>Domain</label>
-            <input
-              type="text"
-              value={newProjectDomain}
-              onChange={(e) => setNewProjectDomain(e.target.value)}
-              placeholder="e.g. NLP, Computer Vision"
-            />
+          <div className="field">
+            <label className="label">Domain</label>
+            <input type="text" value={newProjectDomain} onChange={(e) => setNewProjectDomain(e.target.value)} placeholder="e.g. NLP, Computer Vision" />
           </div>
-          <button type="submit">Create</button>
+          <button type="submit" className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', marginTop: 6 }}>Create Project</button>
         </form>
       </Modal>
 
-      <Modal
-        isOpen={isExperimentModalOpen}
-        onClose={() => setIsExperimentModalOpen(false)}
-        title="Create Experiment"
-      >
+      {/* Create Experiment */}
+      <Modal isOpen={isExperimentModalOpen} onClose={() => setIsExperimentModalOpen(false)} title="Create Experiment">
         <form onSubmit={handleCreateExperiment}>
-          <div>
-            <label>Name</label>
-            <input
-              type="text"
-              value={newExperimentName}
-              onChange={(e) => setNewExperimentName(e.target.value)}
-              required
-            />
+          <div className="field">
+            <label className="label">Name</label>
+            <input type="text" value={newExperimentName} onChange={(e) => setNewExperimentName(e.target.value)} placeholder="Learning rate sweep" required />
           </div>
-          <div>
-            <label>Goal Metric</label>
-            <select
-              value={newExperimentGoalMetric}
-              onChange={(e) => setNewExperimentGoalMetric(e.target.value)}
-            >
+          <div className="field">
+            <label className="label">Goal Metric</label>
+            <select value={newExperimentGoalMetric} onChange={(e) => setNewExperimentGoalMetric(e.target.value)}>
               <option value="accuracy">Accuracy</option>
               <option value="f1_score">F1 Score</option>
               <option value="loss">Loss</option>
             </select>
           </div>
-          <button type="submit">Create</button>
+          <button type="submit" className="btn btn-primary" style={{ width: '100%', justifyContent: 'center', marginTop: 6 }}>Create Experiment</button>
         </form>
       </Modal>
     </div>

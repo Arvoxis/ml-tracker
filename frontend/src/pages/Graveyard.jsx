@@ -13,8 +13,7 @@ function Graveyard() {
   const navigate = useNavigate()
 
   const loadGraveyard = async () => {
-    setLoading(true)
-    setError('')
+    setLoading(true); setError('')
     try {
       setGraveyardRuns(await getGraveyard())
     } catch (err) {
@@ -28,17 +27,12 @@ function Graveyard() {
     loadGraveyard()
   }, [])
 
-  const startEditing = (entry) => {
-    setEditingId(entry.run_id)
-    setEditedReason(entry.failure_reason || '')
-  }
+  const startEditing = (entry) => { setEditingId(entry.run_id); setEditedReason(entry.failure_reason || '') }
 
   const saveReason = async (runId) => {
     try {
       await editFailureReason(runId, editedReason)
-      setGraveyardRuns((rows) =>
-        rows.map((g) => (g.run_id === runId ? { ...g, failure_reason: editedReason } : g))
-      )
+      setGraveyardRuns((rows) => rows.map((g) => (g.run_id === runId ? { ...g, failure_reason: editedReason } : g)))
     } catch (err) {
       setError(err.message || 'Failed to update reason')
     } finally {
@@ -56,66 +50,53 @@ function Graveyard() {
     }
   }
 
-  if (loading) return <p>Loading graveyard…</p>
-
-  if (graveyardRuns.length === 0 && !reviveMessage) {
-    return (
-      <div>
-        <h1>Graveyard</h1>
-        {error && <p style={{ color: 'red' }}>{error}</p>}
-        <p>No failed runs — nothing here yet.</p>
-      </div>
-    )
-  }
-
   return (
-    <div>
-      <h1>Graveyard</h1>
+    <div className="page">
+      <div className="page-head">
+        <p className="eyebrow">Archive</p>
+        <h1>Graveyard</h1>
+        <p className="muted mt-sm">Failed runs rest here — edit the post-mortem, or revive one as a fresh run.</p>
+      </div>
 
-      {error && <p style={{ color: 'red' }}>{error}</p>}
+      {error && <div className="banner banner-error">{error}</div>}
 
       {reviveMessage && (
-        <div style={{ background: '#e6ffe6', padding: '12px', marginBottom: '12px' }}>
-          "{reviveMessage.originalName}" was revived successfully.{' '}
-          <a
-            onClick={() => navigate(`/runs/${reviveMessage.newRunId}`)}
-            style={{ cursor: 'pointer', color: 'blue' }}
-          >
-            View new run
-          </a>
+        <div className="banner banner-ok">
+          "{reviveMessage.originalName}" revived.&nbsp;
+          <a onClick={() => navigate(`/runs/${reviveMessage.newRunId}`)} style={{ cursor: 'pointer', color: 'var(--signal)', textDecoration: 'underline' }}>View new run →</a>
         </div>
       )}
 
-      {graveyardRuns.map((entry) => (
-        <div
-          key={entry.run_id}
-          style={{ border: '1px solid #ccc', padding: '12px', margin: '8px 0' }}
-        >
-          <strong>{entry.run_name}</strong>
-          {entry.is_revived && <span style={{ color: 'green' }}> · revived</span>}
-          <p>
-            Archived: {new Date(entry.archived_at).toLocaleDateString()}
-            {' · '}
-            {timeAgo(entry.archived_at)}
-          </p>
+      {loading ? (
+        <div>{[0, 1, 2].map((i) => <div key={i} className="skeleton sk-row" style={{ height: 96 }} />)}</div>
+      ) : graveyardRuns.length === 0 && !reviveMessage ? (
+        <div className="card empty"><div className="empty-mark">🪦</div><h3>The graveyard is empty</h3><p className="muted">No failed runs — everything's alive and well.</p></div>
+      ) : (
+        <div className="grid grid-auto">
+          {graveyardRuns.map((entry) => (
+            <div key={entry.run_id} className="card card-hover reveal" style={{ borderLeft: '3px solid var(--danger)' }}>
+              <div className="row-between">
+                <h3>{entry.run_name}</h3>
+                {entry.is_revived && <span className="badge badge-completed">revived</span>}
+              </div>
+              <p className="eyebrow mt-sm">Archived {timeAgo(entry.archived_at)}</p>
 
-          {editingId === entry.run_id ? (
-            <input
-              type="text"
-              value={editedReason}
-              onChange={(e) => setEditedReason(e.target.value)}
-              onBlur={() => saveReason(entry.run_id)}
-              autoFocus
-            />
-          ) : (
-            <p onClick={() => startEditing(entry)} style={{ cursor: 'pointer' }}>
-              Reason: {entry.failure_reason || '—'} (click to edit)
-            </p>
-          )}
+              <div className="mt">
+                <span className="label">Failure reason</span>
+                {editingId === entry.run_id ? (
+                  <input type="text" value={editedReason} onChange={(e) => setEditedReason(e.target.value)} onBlur={() => saveReason(entry.run_id)} autoFocus />
+                ) : (
+                  <p onClick={() => startEditing(entry)} style={{ cursor: 'pointer', fontSize: 13.5, color: 'var(--text)' }} title="Click to edit">
+                    {entry.failure_reason || '—'} <span className="faint" style={{ fontSize: 11 }}>✎</span>
+                  </p>
+                )}
+              </div>
 
-          <button onClick={() => handleRevive(entry)}>Revive</button>
+              <button className="btn btn-ghost btn-sm mt" onClick={() => handleRevive(entry)}>↻ Revive run</button>
+            </div>
+          ))}
         </div>
-      ))}
+      )}
     </div>
   )
 }
