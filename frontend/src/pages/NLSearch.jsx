@@ -17,21 +17,12 @@ function NLSearch() {
   const [error, setError] = useState(null)
 
   const runSearch = async (searchText) => {
-    setLoading(true)
-    setError(null)
-    setSql(null)
-    setColumns([])
-    setRows(null)
-    setMeta(null)
-
+    setLoading(true); setError(null); setSql(null); setColumns([]); setRows(null); setMeta(null)
     try {
       const res = await nlSearch(searchText)
-      setSql(res.sql)
-      setColumns(res.columns || [])
-      setRows(res.rows || [])
+      setSql(res.sql); setColumns(res.columns || []); setRows(res.rows || [])
       setMeta({ rowCount: res.row_count, ms: res.execution_ms, cacheHit: res.cache_hit })
     } catch (err) {
-      // On UNSAFE_SQL the backend still returns the generated SQL so we can show it.
       if (err.sql) setSql(err.sql)
       setError(err.message || 'Search failed')
     } finally {
@@ -45,90 +36,66 @@ function NLSearch() {
     runSearch(query)
   }
 
-  const handleExampleClick = (example) => {
-    setQuery(example)
-    runSearch(example)
-  }
+  const handleExampleClick = (example) => { setQuery(example); runSearch(example) }
 
   return (
-    <div>
-      <h1>Natural Language Search</h1>
-
-      <form onSubmit={handleSubmit}>
-        <input
-          type="text"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Ask a question about your runs..."
-          style={{ width: '100%', padding: '10px', fontSize: '16px' }}
-        />
-        <button type="submit" style={{ marginTop: '8px' }}>Search</button>
-      </form>
-
-      <div style={{ marginTop: '12px' }}>
-        {EXAMPLE_QUERIES.map((example) => (
-          <span
-            key={example}
-            onClick={() => handleExampleClick(example)}
-            style={{
-              display: 'inline-block',
-              border: '1px solid #ccc',
-              borderRadius: '16px',
-              padding: '6px 12px',
-              margin: '4px',
-              cursor: 'pointer',
-              fontSize: '14px',
-              backgroundColor: '#f5f5f5',
-            }}
-          >
-            {example}
-          </span>
-        ))}
+    <div className="page">
+      <div className="page-head">
+        <p className="eyebrow">Ask anything</p>
+        <h1>Natural Language Search</h1>
+        <p className="muted mt-sm">Ask in plain English — a local model writes safe, read-only SQL against your experiments.</p>
       </div>
 
-      {loading && <p>Thinking...</p>}
+      <div className="card reveal">
+        <form onSubmit={handleSubmit}>
+          <div className="row" style={{ gap: 10 }}>
+            <input className="input-lg grow" type="text" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="e.g. Show all runs where accuracy was above 90%" />
+            <button type="submit" className="btn btn-primary" style={{ padding: '14px 22px' }} disabled={loading}>
+              {loading ? <span className="spinner" /> : 'Search'}
+            </button>
+          </div>
+        </form>
+        <div className="row wrap mt" style={{ gap: 8 }}>
+          <span className="eyebrow" style={{ alignSelf: 'center' }}>Try</span>
+          {EXAMPLE_QUERIES.map((example) => (
+            <span key={example} className="chip" onClick={() => handleExampleClick(example)}>{example}</span>
+          ))}
+        </div>
+      </div>
 
-      {error && <p style={{ color: 'red' }}>{error}</p>}
+      {loading && <div className="loading-line mt-lg"><span className="spinner" /> Thinking — generating SQL…</div>}
+      {error && <div className="banner banner-error mt-lg">{error}</div>}
 
       {sql && (
-        <div style={{ marginTop: '16px' }}>
-          <h4>Generated SQL</h4>
-          <pre style={{ background: '#1e1e1e', color: '#d4d4d4', padding: '12px', borderRadius: '6px', overflowX: 'auto' }}>
-            {sql}
-          </pre>
+        <div className="mt-lg reveal">
+          <p className="eyebrow mb">Generated SQL</p>
+          <pre className="sql">{sql}</pre>
         </div>
       )}
 
       {rows && (
-        <div style={{ marginTop: '16px' }}>
-          <h4>Results</h4>
-          {meta && (
-            <p>
-              {meta.rowCount} row{meta.rowCount === 1 ? '' : 's'} · {meta.ms} ms
-              {meta.cacheHit && ' · cached'}
-            </p>
-          )}
+        <div className="mt-lg reveal">
+          <div className="row-between mb">
+            <p className="eyebrow">Results</p>
+            {meta && (
+              <span className="mono faint" style={{ fontSize: 12 }}>
+                {meta.rowCount} row{meta.rowCount === 1 ? '' : 's'} · {meta.ms}ms{meta.cacheHit ? ' · cached' : ''}
+              </span>
+            )}
+          </div>
           {rows.length === 0 ? (
-            <p>No matching rows.</p>
+            <div className="card empty" style={{ padding: 40 }}><p className="muted">No matching rows.</p></div>
           ) : (
-            <table border="1" cellPadding="8">
-              <thead>
-                <tr>
-                  {columns.map((col) => (
-                    <th key={col}>{col}</th>
+            <div className="table-wrap">
+              <table className="data">
+                <thead><tr>{columns.map((col) => <th key={col}>{col}</th>)}</tr></thead>
+                <tbody>
+                  {rows.map((row, i) => (
+                    <tr key={i}>{row.map((val, j) => <td key={j} className="num">{String(val)}</td>)}</tr>
                   ))}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row, i) => (
-                  <tr key={i}>
-                    {row.map((val, j) => (
-                      <td key={j}>{String(val)}</td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       )}

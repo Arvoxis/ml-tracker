@@ -1,54 +1,28 @@
 import { useNavigate } from 'react-router-dom'
-import { RUN_STATUS } from '../constants/constants'
-
-function StatusBadge({ status }) {
-  const colors = {
-    [RUN_STATUS.COMPLETED]: 'green',
-    [RUN_STATUS.RUNNING]: 'blue',
-    [RUN_STATUS.FAILED]: 'red',
-    [RUN_STATUS.PENDING]: 'gray',
-    [RUN_STATUS.ARCHIVED]: 'gray',
-  }
-  return (
-    <span style={{ color: colors[status] || 'black', fontWeight: 'bold' }}>
-      {status}
-    </span>
-  )
-}
+import { StatusBadge } from './StatusBadge'
 
 function FamilyTree({ lineage }) {
   const navigate = useNavigate()
 
   if (!lineage || lineage.length === 0) {
-    return <p>No lineage data available.</p>
+    return <p className="muted" style={{ fontSize: 13.5 }}>No lineage data available.</p>
   }
 
   return (
     <div>
       {lineage.map((node, index) => (
-        <div key={node.id}>
+        <div key={node.id} style={{ marginLeft: `${index * 28}px` }}>
           <div
+            className="card card-hover card-click"
             onClick={() => navigate(`/runs/${node.id}`)}
-            style={{
-              cursor: 'pointer',
-              border: '1px solid #ccc',
-              borderRadius: '6px',
-              padding: '10px 14px',
-              display: 'inline-block',
-              marginLeft: `${index * 32}px`,
-              backgroundColor: '#f9f9f9',
-            }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 12, padding: '10px 14px' }}
           >
-            <strong>{node.name}</strong>{' '}
+            <span className="mono faint" style={{ fontSize: 11 }}>gen {index + 1}</span>
+            <strong style={{ fontSize: 14 }}>{node.name}</strong>
             <StatusBadge status={node.status} />
-            {' · accuracy: '}
-            {node.accuracy}
           </div>
-
           {index < lineage.length - 1 && (
-            <div style={{ marginLeft: `${index * 32 + 16}px`, color: '#999' }}>
-              ↓
-            </div>
+            <div style={{ marginLeft: 20, color: 'var(--text-faint)', fontFamily: 'monospace', lineHeight: 1.2, padding: '2px 0' }}>│<br />▼</div>
           )}
         </div>
       ))}
