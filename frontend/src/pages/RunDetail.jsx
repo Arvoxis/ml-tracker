@@ -1,15 +1,11 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useParams } from 'react-router-dom'
-import { mockRuns } from '../mocks/mockRuns'
-import { mockMetrics } from '../mocks/mockMetrics'
 import { RUN_STATUS } from '../constants/constants'
 import MetricsChart from '../components/MetricsChart'
-import { useNavigate } from 'react-router-dom'
 import FamilyTree from '../components/FamilyTree'
-import { mockLineage } from '../mocks/mockLineage'
-import { useEffect } from 'react'
 import { useAuth } from '../context/AuthContext'
-import { mockAnnotations } from '../mocks/mockAnnotations'
+import { getRun, getLineage, logMetric } from '../services/runs'
+import { getAnnotations, addAnnotation, deleteAnnotation } from '../services/annotations'
 
 function StatusBadge({ status }) {
   const colors = {
@@ -26,87 +22,150 @@ function StatusBadge({ status }) {
   )
 }
 
+// The backend returns metric_history as [{metric_name, points:[{epoch,value}]}].
+// MetricsChart wants the flat long format [{epoch, metric_name, metric_value}].
+function flattenMetrics(metricHistory = []) {
+  return metricHistory.flatMap((m) =>
+    (m.points || []).map((p) => ({
+      epoch: p.epoch,
+      metric_name: m.metric_name,
+      metric_value: p.value,
+    }))
+  )
+}
+
+// Lineage comes back as a nested tree { root: {run_id, name, status, children} }.
+// FamilyTree wants a flat, depth-ordered array of {id, name, status, accuracy}.
+function flattenLineage(root) {
+  const out = []
+  const walk = (node) => {
+    if (!node) return
+    out.push({ id: node.run_id, name: node.name, status: node.status, accuracy: '—' })
+    ;(node.children || []).forEach(walk)
+  }
+  walk(root)
+  return out
+}
+
 function RunDetail() {
   const { runId } = useParams()
-  const run = mockRuns.find((r) => r.id === runId)
   const { user } = useAuth()
 
-const [annotations, setAnnotations] = useState(
-  mockAnnotations.filter((a) => a.run_id === runId)
-)
-const [newComment, setNewComment] = useState('')
+  const [run, setRun] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
-// Auto-refresh every 30 seconds (per the guide's requirement)
-useEffect(() => {
-  const interval = setInterval(() => {
-    // later: refetch GET /runs/{id}/annotations
-    console.log('Auto-refreshing annotations...')
-  }, 30000)
+  const [annotations, setAnnotations] = useState([])
+  const [newComment, setNewComment] = useState('')
 
-  return () => clearInterval(interval)
-}, [runId])
-
-const handleAddComment = (e) => {
-  e.preventDefault()
-  if (!newComment.trim()) return
-
-  const comment = {
-    id: `local-${Date.now()}`,
-    run_id: runId,
-    user_id: user?.id || 'me',
-    username: user?.email || 'You',
-    comment: newComment,
-    created_at: new Date().toISOString(),
-  }
-
-  setAnnotations([...annotations, comment])
-  setNewComment('')
-}
-
-const handleDeleteComment = (commentId) => {
-  // later: DELETE /annotations/{id}
-  setAnnotations(annotations.filter((a) => a.id !== commentId))
-}
-
-  const [metrics, setMetrics] = useState(
-    mockMetrics.filter((m) => m.run_id === runId)
-  )
+  const [lineage, setLineage] = useState([])
+  const [showFamilyTree, setShowFamilyTree] = useState(false)
 
   const [epoch, setEpoch] = useState('')
   const [metricName, setMetricName] = useState('accuracy')
   const [metricValue, setMetricValue] = useState('')
-  const navigate = useNavigate()
-const [showFamilyTree, setShowFamilyTree] = useState(false)
 
-  if (!run) {
-    return <p>Run not found.</p>
-  }
-
-  const handleLogMetric = (e) => {
-    e.preventDefault()
-    // later: POST /runs/{id}/metrics
-    const newMetric = {
-      id: `local-${Date.now()}`,
-      run_id: runId,
-      epoch: Number(epoch),
-      metric_name: metricName,
-      metric_value: Number(metricValue),
+  const loadRun = async () => {
+    try {
+      setRun(await getRun(runId))
+    } catch (err) {
+      setError(err.message || 'Run not found')
+    } finally {
+      setLoading(false)
     }
-    setMetrics([...metrics, newMetric])
-    setEpoch('')
-    setMetricValue('')
   }
+
+  const loadAnnotations = async () => {
+    try {
+      setAnnotations(await getAnnotations(runId))
+    } catch {
+      /* comments are non-critical; ignore load failures */
+    }
+  }
+
+  useEffect(() => {
+    setLoading(true)
+    setError('')
+    loadRun()
+    loadAnnotations()
+  }, [runId])
+
+  // Auto-refresh comments every 30s (per the project guide).
+  useEffect(() => {
+    const interval = setInterval(loadAnnotations, 30000)
+    return () => clearInterval(interval)
+  }, [runId])
+
+  const handleToggleFamilyTree = async () => {
+    const next = !showFamilyTree
+    setShowFamilyTree(next)
+    if (next && lineage.length === 0) {
+      try {
+        const data = await getLineage(runId)
+        setLineage(flattenLineage(data.root))
+      } catch {
+        setLineage([])
+      }
+    }
+  }
+
+  const handleLogMetric = async (e) => {
+    e.preventDefault()
+    try {
+      await logMetric(runId, {
+        epoch: Number(epoch),
+        metric_name: metricName,
+        metric_value: Number(metricValue),
+      })
+      setEpoch('')
+      setMetricValue('')
+      loadRun() // refetch so the chart + metric_history update
+    } catch (err) {
+      setError(err.message || 'Failed to log metric')
+    }
+  }
+
+  const handleAddComment = async (e) => {
+    e.preventDefault()
+    if (!newComment.trim()) return
+    try {
+      await addAnnotation(runId, newComment)
+      setNewComment('')
+      loadAnnotations()
+    } catch (err) {
+      setError(err.message || 'Failed to add comment')
+    }
+  }
+
+  const handleDeleteComment = async (commentId) => {
+    try {
+      await deleteAnnotation(commentId)
+      setAnnotations((current) => current.filter((a) => a.id !== commentId))
+    } catch (err) {
+      setError(err.message || 'Failed to delete comment')
+    }
+  }
+
+  if (loading) return <p>Loading run…</p>
+  if (error && !run) return <p style={{ color: 'red' }}>{error}</p>
+  if (!run) return <p>Run not found.</p>
+
+  const chartMetrics = flattenMetrics(run.metric_history)
 
   return (
     <div>
       <h1>{run.name}</h1>
-      <p>Status: <StatusBadge status={run.status} /></p>
+      <p>
+        Status: <StatusBadge status={run.status} />
+        {run.is_rogue && <span style={{ color: 'purple' }}> · ⚠ rogue run</span>}
+      </p>
       {run.description && <p>{run.description}</p>}
+      {error && <p style={{ color: 'red' }}>{error}</p>}
 
       <h3>Parameters</h3>
       <table border="1" cellPadding="8">
         <tbody>
-          {Object.entries(run.parameters).map(([key, value]) => (
+          {Object.entries(run.parameters || {}).map(([key, value]) => (
             <tr key={key}>
               <td><strong>{key}</strong></td>
               <td>{String(value)}</td>
@@ -117,23 +176,24 @@ const [showFamilyTree, setShowFamilyTree] = useState(false)
 
       {run.status === RUN_STATUS.COMPLETED && (
         <p>
-          Duration: {run.duration_seconds}s
-          {run.memory_mb && ` · Memory: ${run.memory_mb} MB`}
+          {run.duration_seconds != null && `Duration: ${run.duration_seconds}s`}
+          {run.memory_mb != null && ` · Memory: ${run.memory_mb} MB`}
+          {run.score?.composite_score != null &&
+            ` · Composite score: ${Number(run.score.composite_score).toFixed(3)}`}
         </p>
       )}
+
       {run.parent_run_id && (
-  <div>
-    <button onClick={() => setShowFamilyTree(!showFamilyTree)}>
-      {showFamilyTree ? 'Hide' : 'View'} Family Tree
-    </button>
-    {showFamilyTree && (
-      <FamilyTree lineage={mockLineage[run.id] || []} />
-    )}
-  </div>
-)}
+        <div>
+          <button onClick={handleToggleFamilyTree}>
+            {showFamilyTree ? 'Hide' : 'View'} Family Tree
+          </button>
+          {showFamilyTree && <FamilyTree lineage={lineage} />}
+        </div>
+      )}
 
       <h3>Metrics</h3>
-      <MetricsChart metrics={metrics} />
+      <MetricsChart metrics={chartMetrics} />
 
       <h4>Log a Metric</h4>
       <form onSubmit={handleLogMetric}>
@@ -159,29 +219,29 @@ const [showFamilyTree, setShowFamilyTree] = useState(false)
         />
         <button type="submit">Log Metric</button>
       </form>
+
       <h3>Comments</h3>
-{annotations.map((a) => (
-  <div key={a.id} style={{ borderBottom: '1px solid #eee', padding: '8px 0' }}>
-    <strong>{a.username}</strong>{' '}
-    <small>{new Date(a.created_at).toLocaleString()}</small>
-    <p>{a.comment}</p>
-    {a.user_id === user?.id && (
-      <button onClick={() => handleDeleteComment(a.id)}>Delete</button>
-    )}
-  </div>
-))}
+      {annotations.map((a) => (
+        <div key={a.id} style={{ borderBottom: '1px solid #eee', padding: '8px 0' }}>
+          <strong>{a.user_name || 'Someone'}</strong>{' '}
+          <small>{new Date(a.created_at).toLocaleString()}</small>
+          <p>{a.comment}</p>
+          {a.user_id === user?.id && (
+            <button onClick={() => handleDeleteComment(a.id)}>Delete</button>
+          )}
+        </div>
+      ))}
 
-<form onSubmit={handleAddComment}>
-  <input
-    type="text"
-    placeholder="Add a comment..."
-    value={newComment}
-    onChange={(e) => setNewComment(e.target.value)}
-  />
-  <button type="submit">Post</button>
-</form>
+      <form onSubmit={handleAddComment}>
+        <input
+          type="text"
+          placeholder="Add a comment..."
+          value={newComment}
+          onChange={(e) => setNewComment(e.target.value)}
+        />
+        <button type="submit">Post</button>
+      </form>
     </div>
-
   )
 }
 
