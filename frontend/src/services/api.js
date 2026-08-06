@@ -21,8 +21,11 @@ export function setAuthToken(token) {
 apiClient.interceptors.response.use(
   (response) => response.data,
   (error) => {
-    const detail = error.response?.data?.detail || 'Something went wrong'
-    const code = error.response?.data?.code || 'UNKNOWN_ERROR'
-    return Promise.reject({ message: detail, code, status: error.response?.status })
+    const data = error.response?.data || {}
+    const detail = data.detail || 'Something went wrong'
+    const code = data.code || 'UNKNOWN_ERROR'
+    // `sql` is attached by the backend on UNSAFE_SQL rejections so NL Search
+    // can still show the generated query even when it was refused.
+    return Promise.reject({ message: detail, code, sql: data.sql, status: error.response?.status })
   }
 )

@@ -1,38 +1,42 @@
 import { useState } from 'react'
-import { mockNLSearchResponse } from '../mocks/mockNLSearch'
+import { nlSearch } from '../services/nlSearch'
 
 const EXAMPLE_QUERIES = [
   'Show all runs where accuracy was above 90%',
-  'Which run had the lowest loss last week?',
-  'Show failed runs from the spam classifier project',
+  'Which run had the lowest loss?',
+  'Show failed runs',
 ]
 
 function NLSearch() {
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(false)
   const [sql, setSql] = useState(null)
-  const [results, setResults] = useState(null)
+  const [columns, setColumns] = useState([])
+  const [rows, setRows] = useState(null)
+  const [meta, setMeta] = useState(null)
   const [error, setError] = useState(null)
 
   const runSearch = async (searchText) => {
     setLoading(true)
     setError(null)
     setSql(null)
-    setResults(null)
+    setColumns([])
+    setRows(null)
+    setMeta(null)
 
-    // later: const response = await api.post('/nl-search', { query: searchText })
-    await new Promise((resolve) => setTimeout(resolve, 1000)) // simulate network delay
-    const response = mockNLSearchResponse(searchText)
-
-    setLoading(false)
-
-    if (response.error) {
-      setError(response.error)
-      return
+    try {
+      const res = await nlSearch(searchText)
+      setSql(res.sql)
+      setColumns(res.columns || [])
+      setRows(res.rows || [])
+      setMeta({ rowCount: res.row_count, ms: res.execution_ms, cacheHit: res.cache_hit })
+    } catch (err) {
+      // On UNSAFE_SQL the backend still returns the generated SQL so we can show it.
+      if (err.sql) setSql(err.sql)
+      setError(err.message || 'Search failed')
+    } finally {
+      setLoading(false)
     }
-
-    setSql(response.generated_sql)
-    setResults(response.results)
   }
 
   const handleSubmit = (e) => {
@@ -95,27 +99,37 @@ function NLSearch() {
         </div>
       )}
 
-      {results && results.length > 0 && (
+      {rows && (
         <div style={{ marginTop: '16px' }}>
           <h4>Results</h4>
-          <table border="1" cellPadding="8">
-            <thead>
-              <tr>
-                {Object.keys(results[0]).map((key) => (
-                  <th key={key}>{key}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {results.map((row, i) => (
-                <tr key={i}>
-                  {Object.values(row).map((val, j) => (
-                    <td key={j}>{String(val)}</td>
+          {meta && (
+            <p>
+              {meta.rowCount} row{meta.rowCount === 1 ? '' : 's'} · {meta.ms} ms
+              {meta.cacheHit && ' · cached'}
+            </p>
+          )}
+          {rows.length === 0 ? (
+            <p>No matching rows.</p>
+          ) : (
+            <table border="1" cellPadding="8">
+              <thead>
+                <tr>
+                  {columns.map((col) => (
+                    <th key={col}>{col}</th>
                   ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {rows.map((row, i) => (
+                  <tr key={i}>
+                    {row.map((val, j) => (
+                      <td key={j}>{String(val)}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
       )}
     </div>

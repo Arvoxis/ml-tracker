@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { mockRuns } from '../mocks/mockRuns'
 import { RUN_STATUS } from '../constants/constants'
 import Modal from '../components/Modal'
+import { getRuns, checkDna, createRun } from '../services/runs'
 
 function StatusBadge({ status }) {
   const colors = {
@@ -21,26 +21,37 @@ function StatusBadge({ status }) {
 
 function ExperimentRuns() {
   const { experimentId } = useParams()
-  const [runs] = useState(mockRuns) // later: replace with real API call filtered by experimentId
+  const [runs, setRuns] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
   // Run creation modal state
   const [isRunModalOpen, setIsRunModalOpen] = useState(false)
   const [runName, setRunName] = useState('')
-  const [runDescription, setRunDescription] = useState('')
   const [paramRows, setParamRows] = useState([{ key: '', value: '' }])
 
   // DNA duplicate warning modal state
   const [isDnaWarningOpen, setIsDnaWarningOpen] = useState(false)
   const [duplicateRun, setDuplicateRun] = useState(null)
 
-  const addParamRow = () => {
-    setParamRows([...paramRows, { key: '', value: '' }])
+  const loadRuns = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      setRuns(await getRuns(experimentId))
+    } catch (err) {
+      setError(err.message || 'Failed to load runs')
+    } finally {
+      setLoading(false)
+    }
   }
 
-  const removeParamRow = (index) => {
-    setParamRows(paramRows.filter((_, i) => i !== index))
-  }
+  useEffect(() => {
+    loadRuns()
+  }, [experimentId])
 
+  const addParamRow = () => setParamRows([...paramRows, { key: '', value: '' }])
+  const removeParamRow = (index) => setParamRows(paramRows.filter((_, i) => i !== index))
   const updateParamRow = (index, field, newValue) => {
     const updated = [...paramRows]
     updated[index][field] = newValue
@@ -48,64 +59,59 @@ function ExperimentRuns() {
   }
 
   const buildParametersObject = () => {
-  const obj = {}
-  paramRows.forEach((row) => {
-    if (row.key.trim() !== '') {
-      const rawValue = row.value.trim()
-      const numericValue = Number(rawValue)
-      // If it looks like a valid number, store it as a number; otherwise keep as string
-      obj[row.key.trim()] = rawValue !== '' && !isNaN(numericValue) ? numericValue : rawValue
-    }
-  })
-  return obj
-}
-
-  const checkForDuplicate = (parameters) => {
-    // Mock DNA check: compare stringified parameters against existing mock runs.
-    // Later: replace with real POST /runs/check-dna call to the backend.
-    return runs.find(
-      (r) => JSON.stringify(r.parameters) === JSON.stringify(parameters)
-    )
+    const obj = {}
+    paramRows.forEach((row) => {
+      if (row.key.trim() !== '') {
+        const rawValue = row.value.trim()
+        const numericValue = Number(rawValue)
+        obj[row.key.trim()] =
+          rawValue !== '' && !isNaN(numericValue) ? numericValue : rawValue
+      }
+    })
+    return obj
   }
 
-  const handleSubmitRun = (e) => {
+  const handleSubmitRun = async (e) => {
     e.preventDefault()
     const parameters = buildParametersObject()
-    const existing = checkForDuplicate(parameters)
-
-    if (existing) {
-      setDuplicateRun(existing)
-      setIsDnaWarningOpen(true)
-      return
+    try {
+      // Real DNA check against the backend (the DB computes the hash).
+      const dna = await checkDna(experimentId, parameters)
+      if (dna.duplicate) {
+        setDuplicateRun(dna.original_run)
+        setIsDnaWarningOpen(true)
+        return
+      }
+      await doCreateRun(parameters)
+    } catch (err) {
+      setError(err.message || 'Failed to check parameters')
     }
-
-    createRun(parameters)
   }
 
-  const createRun = (parameters) => {
-    // later: POST /runs then PATCH /runs/{id}/start
-    console.log('Creating run:', {
-      name: runName,
-      description: runDescription,
-      parameters,
-      experimentId,
-    })
-    setIsRunModalOpen(false)
-    setIsDnaWarningOpen(false)
-    setRunName('')
-    setRunDescription('')
-    setParamRows([{ key: '', value: '' }])
+  const doCreateRun = async (parameters) => {
+    try {
+      await createRun({ experiment_id: experimentId, name: runName, parameters })
+      setIsRunModalOpen(false)
+      setIsDnaWarningOpen(false)
+      setRunName('')
+      setParamRows([{ key: '', value: '' }])
+      loadRuns()
+    } catch (err) {
+      setError(err.message || 'Failed to create run')
+    }
   }
 
-  const handleConfirmDuplicate = () => {
-    const parameters = buildParametersObject()
-    createRun(parameters)
-  }
+  const handleConfirmDuplicate = () => doCreateRun(buildParametersObject())
+
+  if (loading) return <p>Loading runs…</p>
 
   return (
     <div>
-      <h1>Runs for Experiment {experimentId}</h1>
+      <h1>Runs for Experiment</h1>
       <button onClick={() => setIsRunModalOpen(true)}>+ Log New Run</button>
+      {' '}<Link to={`/leaderboard`}>View Leaderboard</Link>
+
+      {error && <p style={{ color: 'red' }}>{error}</p>}
 
       {runs.length === 0 ? (
         <p>No runs yet in this experiment.</p>
@@ -124,10 +130,13 @@ function ExperimentRuns() {
           <tbody>
             {runs.map((run) => (
               <tr key={run.id}>
-                <td>{run.name}</td>
+                <td>
+                  {run.name}
+                  {run.is_rogue && <span style={{ color: 'purple' }}> ⚠ rogue</span>}
+                </td>
                 <td><StatusBadge status={run.status} /></td>
-                <td>{run.parameters.learning_rate}</td>
-                <td>{run.parameters.batch_size}</td>
+                <td>{run.parameters?.learning_rate ?? '—'}</td>
+                <td>{run.parameters?.batch_size ?? '—'}</td>
                 <td>{run.duration_seconds ?? '—'}</td>
                 <td><Link to={`/runs/${run.id}`}>View</Link></td>
               </tr>
@@ -152,14 +161,6 @@ function ExperimentRuns() {
               required
             />
           </div>
-          <div>
-            <label>Description</label>
-            <input
-              type="text"
-              value={runDescription}
-              onChange={(e) => setRunDescription(e.target.value)}
-            />
-          </div>
 
           <h4>Parameters</h4>
           {paramRows.map((row, index) => (
@@ -181,9 +182,7 @@ function ExperimentRuns() {
               </button>
             </div>
           ))}
-          <button type="button" onClick={addParamRow}>
-            + Add Parameter
-          </button>
+          <button type="button" onClick={addParamRow}>+ Add Parameter</button>
 
           <div style={{ marginTop: '16px' }}>
             <button type="submit">Create Run</button>
@@ -199,13 +198,14 @@ function ExperimentRuns() {
       >
         {duplicateRun && (
           <div>
+            <p>A run with these exact parameters already exists:</p>
             <p>
-              A run with these exact parameters already exists:
-            </p>
-            <p>
-              <strong>{duplicateRun.name}</strong><br />
-              Created: {new Date(duplicateRun.created_at).toLocaleDateString()}<br />
-              Status: <StatusBadge status={duplicateRun.status} />
+              Run id: <Link to={`/runs/${duplicateRun.id}`}>{duplicateRun.id}</Link><br />
+              Created: {duplicateRun.created_at
+                ? new Date(duplicateRun.created_at).toLocaleString()
+                : '—'}<br />
+              {duplicateRun.composite_score != null &&
+                `Composite score: ${Number(duplicateRun.composite_score).toFixed(3)}`}
             </p>
             <p>Do you want to create this run anyway?</p>
             <button onClick={handleConfirmDuplicate}>Confirm Anyway</button>{' '}
