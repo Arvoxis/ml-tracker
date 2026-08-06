@@ -1,0 +1,5 @@
+# Dependencies for the helper scripts (not the backend service).
+#   pip install -r scripts/requirements.txt
+httpx==0.28.1
+scikit-learn==1.9.0
+numpy==2.4.6

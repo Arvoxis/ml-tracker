@@ -42,6 +42,8 @@ Notes:
   - runs.status in ('pending','running','completed','failed','archived').
   - A run's accuracy is metrics.metric_value where metric_name='accuracy'
     (latest epoch is the final accuracy).
+  - accuracy and all *_score columns are FRACTIONS between 0 and 1
+    (0.85 means 85%). So "accuracy above 85%" means metric_value > 0.85.
   - A run is "rogue" if it has a row in alerts with alert_type='rogue_run'.
   - runs.parameters is JSONB, e.g. parameters->>'learning_rate'.
   - A run's composite score is scores.composite_score.
