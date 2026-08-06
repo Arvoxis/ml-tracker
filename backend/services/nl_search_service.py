@@ -120,14 +120,28 @@ def _execute_readonly(sql: str) -> tuple[list[str], list[list]]:
             503, "SQL_EXEC_UNAVAILABLE", "Read-only DB connection is not configured"
         )
     # read_only=True + a statement timeout are the DB-level guardrails.
-    with psycopg.connect(settings.database_url_readonly, connect_timeout=10) as conn:
-        conn.read_only = True
-        with conn.cursor() as cur:
-            cur.execute("SET statement_timeout = '5000'")
-            cur.execute(sql)
-            columns = [d.name for d in cur.description] if cur.description else []
-            rows = [list(r) for r in cur.fetchall()]
-    return columns, rows
+    try:
+        with psycopg.connect(settings.database_url_readonly, connect_timeout=10) as conn:
+            conn.read_only = True
+            with conn.cursor() as cur:
+                cur.execute("SET statement_timeout = '5000'")
+                cur.execute(sql)
+                columns = [d.name for d in cur.description] if cur.description else []
+                rows = [list(r) for r in cur.fetchall()]
+        return columns, rows
+    except psycopg.OperationalError as exc:
+        # Configured but unreachable (e.g. the IPv6-only direct host, or the DB
+        # is down). Fail cleanly instead of a raw 500 so the UI shows the SQL.
+        raise APIError(
+            503, "SQL_EXEC_UNAVAILABLE",
+            f"Could not reach the read-only database: {exc}", extra={"sql": sql},
+        ) from exc
+    except psycopg.Error as exc:
+        # The generated SQL was valid syntax to us but the DB rejected it.
+        raise APIError(
+            400, "SQL_EXEC_FAILED",
+            f"The generated query failed to execute: {exc}", extra={"sql": sql},
+        ) from exc
 
 
 def _embed_and_cache(question: str, sql: str) -> None:
