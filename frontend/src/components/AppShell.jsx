@@ -1,5 +1,7 @@
+import { useEffect } from 'react'
 import { NavLink, Navigate, Outlet, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { getProjects } from '../services/projects'
 
 // Inline stroke icons (17px) — no icon dependency.
 const I = {
@@ -23,6 +25,12 @@ const NAV = [
 function AppShell() {
   const { token, user, logout } = useAuth()
   const navigate = useNavigate()
+
+  // Warm the projects cache once, right after sign-in, so the Dashboard and the
+  // Leaderboard/Comparison pickers render their data with no extra wait.
+  useEffect(() => {
+    if (token) getProjects().catch(() => {})
+  }, [token])
 
   if (!token) return <Navigate to="/login" replace />
 
