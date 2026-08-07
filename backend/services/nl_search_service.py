@@ -1,12 +1,16 @@
 """Natural-language search: English -> Ollama -> SQL -> safety -> execute.
 
 The pipeline (API-CONTRACTS §1.11):
+  0. Embed the question and check a vector cache of past questions (HNSW
+     approximate-nearest-neighbour). On a close semantic match, reuse that
+     question's SQL and skip generation entirely.
   1. Build a prompt from the DB schema + the user's question.
   2. Ask a local Ollama model to write a SQL query.
   3. SAFETY LAYER: validate it's a single read-only SELECT.
-  4. Execute it through a READ-ONLY Postgres role (belt-and-braces: even a
-     bypassed filter can't write).
-  5. Return the generated SQL + the result rows, and cache the query embedding.
+  4. Execute it through a read-only Postgres function (forced read-only
+     transaction) so even a bypassed filter can't write.
+  5. Return the generated SQL + the result rows, and cache the new question's
+     embedding for future semantic reuse.
 
 We always return the generated `sql`, even on rejection — the frontend shows it,
 and it's the strongest moment in the demo.
@@ -115,11 +119,11 @@ def _ensure_limit(sql: str, cap: int = 200) -> str:
 
 def _execute_readonly(sql: str) -> tuple[list[str], list[list]]:
     """Run the validated SELECT through the `nl_exec_readonly` Postgres function
-    over Supabase's HTTPS API (see db/nl_readonly_exec.sql). That function is
-    SECURITY DEFINER owned by the read-only `nl_readonly` role, so the query
-    physically cannot write — belt-and-braces with the app-side safety layer.
-    Going over the HTTPS API means NL search needs no direct DB port or pooler
-    connection string (the direct host is IPv6-only and unreachable here)."""
+    over Supabase's HTTPS API (see db/nl_readonly_exec.sql). That SECURITY
+    DEFINER function forces a read-only transaction, so the query physically
+    cannot write — belt-and-braces with the app-side safety layer. Going over
+    the HTTPS API means NL search needs no direct DB port or pooler connection
+    string (the direct host is IPv6-only and unreachable here)."""
     try:
         resp = get_admin_client().rpc("nl_exec_readonly", {"query_text": sql}).execute()
     except Exception as exc:
@@ -147,18 +151,63 @@ def _execute_readonly(sql: str) -> tuple[list[str], list[list]]:
     return columns, rows
 
 
-def _embed_and_cache(question: str, sql: str) -> None:
-    """Best-effort: store the query + its embedding for history / future reuse."""
+# Cosine similarity at or above this reuses a past query's SQL instead of
+# re-generating it with the LLM.
+_SIMILARITY_THRESHOLD = 0.95
+
+
+def _embed(question: str) -> list[float] | None:
+    """Best-effort embedding of the question via the local model. Returns None
+    if the embedder is unavailable — search still works, just without the cache.
+    Passes num_gpu like the generation call so CPU mode is honoured (the GPU
+    path crashes with a CUDA kernel error on this hardware)."""
+    payload = {"model": settings.ollama_embed_model, "prompt": question}
+    if settings.ollama_num_gpu is not None:
+        payload["options"] = {"num_gpu": settings.ollama_num_gpu}
     try:
         resp = httpx.post(
-            f"{settings.ollama_host}/api/embeddings",
-            json={"model": settings.ollama_embed_model, "prompt": question},
-            timeout=30,
+            f"{settings.ollama_host}/api/embeddings", json=payload, timeout=30
         )
         resp.raise_for_status()
-        embedding = resp.json()["embedding"]
+        return resp.json()["embedding"]
+    except Exception:
+        return None
+
+
+def _vec_literal(embedding: list[float]) -> str:
+    """pgvector text literal, e.g. '[0.1,0.2,...]' — robust to send over HTTP."""
+    return "[" + ",".join(repr(float(x)) for x in embedding) + "]"
+
+
+def _find_similar(embedding: list[float]) -> dict | None:
+    """Semantic cache lookup: ask the DB for the nearest past question via the
+    HNSW vector index (see db/nl_semantic_cache.sql). Returns the cached row if
+    its cosine similarity clears the threshold, else None. Best-effort: if the
+    match function isn't installed we simply regenerate."""
+    try:
+        rows = (
+            get_admin_client()
+            .rpc("match_nl_query", {"query_embedding": _vec_literal(embedding), "match_count": 1})
+            .execute()
+            .data
+            or []
+        )
+        if rows and (rows[0].get("similarity") or 0) >= _SIMILARITY_THRESHOLD:
+            return rows[0]
+    except Exception:
+        pass
+    return None
+
+
+def _cache(question: str, embedding: list[float], sql: str) -> None:
+    """Store the question, its embedding and the generated SQL for future reuse."""
+    try:
         get_admin_client().table("nl_query_cache").insert(
-            {"query_text": question, "embedding": embedding, "generated_sql": sql}
+            {
+                "query_text": question,
+                "embedding": _vec_literal(embedding),
+                "generated_sql": sql,
+            }
         ).execute()
     except Exception:
         pass  # caching failures must not break the search itself
@@ -166,12 +215,29 @@ def _embed_and_cache(question: str, sql: str) -> None:
 
 def nl_search(question: str) -> dict:
     started = time.perf_counter()
-    raw = _call_ollama(_build_prompt(question))
-    sql = _ensure_limit(validate_sql(_extract_sql(raw)))
+
+    # 0. Semantic cache: embed the question and look for a close past match.
+    embedding = _embed(question)
+    cache_hit = False
+    sql = None
+    if embedding is not None:
+        similar = _find_similar(embedding)
+        if similar is not None:
+            sql = similar["generated_sql"]  # reuse — skip the (slow) LLM call
+            cache_hit = True
+
+    # 1-3. On a miss, generate + validate fresh.
+    if sql is None:
+        raw = _call_ollama(_build_prompt(question))
+        sql = _ensure_limit(validate_sql(_extract_sql(raw)))
+
+    # 4. Execute read-only.
     columns, rows = _execute_readonly(sql)
     elapsed_ms = int((time.perf_counter() - started) * 1000)
 
-    _embed_and_cache(question, sql)
+    # 5. Cache only freshly generated queries (not reused ones).
+    if not cache_hit and embedding is not None:
+        _cache(question, embedding, sql)
 
     return {
         "question": question,
@@ -180,7 +246,7 @@ def nl_search(question: str) -> dict:
         "rows": rows,
         "row_count": len(rows),
         "execution_ms": elapsed_ms,
-        "cache_hit": False,
+        "cache_hit": cache_hit,
     }
 
 
