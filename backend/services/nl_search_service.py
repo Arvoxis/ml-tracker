@@ -15,7 +15,6 @@ import re
 import time
 
 import httpx
-import psycopg
 
 from config import settings
 from db import get_admin_client
@@ -115,33 +114,37 @@ def _ensure_limit(sql: str, cap: int = 200) -> str:
 
 
 def _execute_readonly(sql: str) -> tuple[list[str], list[list]]:
-    if not settings.database_url_readonly:
-        raise APIError(
-            503, "SQL_EXEC_UNAVAILABLE", "Read-only DB connection is not configured"
-        )
-    # read_only=True + a statement timeout are the DB-level guardrails.
+    """Run the validated SELECT through the `nl_exec_readonly` Postgres function
+    over Supabase's HTTPS API (see db/nl_readonly_exec.sql). That function is
+    SECURITY DEFINER owned by the read-only `nl_readonly` role, so the query
+    physically cannot write — belt-and-braces with the app-side safety layer.
+    Going over the HTTPS API means NL search needs no direct DB port or pooler
+    connection string (the direct host is IPv6-only and unreachable here)."""
     try:
-        with psycopg.connect(settings.database_url_readonly, connect_timeout=10) as conn:
-            conn.read_only = True
-            with conn.cursor() as cur:
-                cur.execute("SET statement_timeout = '5000'")
-                cur.execute(sql)
-                columns = [d.name for d in cur.description] if cur.description else []
-                rows = [list(r) for r in cur.fetchall()]
-        return columns, rows
-    except psycopg.OperationalError as exc:
-        # Configured but unreachable (e.g. the IPv6-only direct host, or the DB
-        # is down). Fail cleanly instead of a raw 500 so the UI shows the SQL.
-        raise APIError(
-            503, "SQL_EXEC_UNAVAILABLE",
-            f"Could not reach the read-only database: {exc}", extra={"sql": sql},
-        ) from exc
-    except psycopg.Error as exc:
-        # The generated SQL was valid syntax to us but the DB rejected it.
+        resp = get_admin_client().rpc("nl_exec_readonly", {"query_text": sql}).execute()
+    except Exception as exc:
+        msg = str(exc)
+        # Function not installed yet -> guide the operator; otherwise the model's
+        # query itself failed (e.g. a bad column name).
+        if "nl_exec_readonly" in msg and (
+            "does not exist" in msg or "schema cache" in msg or "could not find" in msg.lower()
+        ):
+            raise APIError(
+                503, "SQL_EXEC_UNAVAILABLE",
+                "Read-only query function is not installed — run db/nl_readonly_exec.sql",
+                extra={"sql": sql},
+            ) from exc
         raise APIError(
             400, "SQL_EXEC_FAILED",
-            f"The generated query failed to execute: {exc}", extra={"sql": sql},
+            f"The generated query failed to execute: {msg}", extra={"sql": sql},
         ) from exc
+
+    # The function returns `setof jsonb` — one JSON object per row. Column order
+    # comes from the first row's keys.
+    data = resp.data or []
+    columns = list(data[0].keys()) if data else []
+    rows = [[row.get(c) for c in columns] for row in data]
+    return columns, rows
 
 
 def _embed_and_cache(question: str, sql: str) -> None:
