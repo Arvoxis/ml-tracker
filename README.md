@@ -21,7 +21,7 @@ A "lite MLflow" for tracking ML training runs — but with features the real too
 | 3 | **Weighted Leaderboard** — user-defined metric weights, live composite scoring | Stored procedures, materialised views |
 | 4 | **Parameter DNA** — hash fingerprint of every config, warns before duplicate runs | Hashing, unique indexes |
 | 5 | **Run Comparison** — instant side-by-side diff of any two runs | Joins, JSONB operations |
-| 6 | **Team Annotations** — threaded comments on runs | Foreign keys |
+| 6 | **Team Annotations** — comments on runs | Foreign keys |
 | 7 | **Natural Language Search** — plain English → SQL via local LLM, read-only enforced | pgvector, HNSW index |
 | 8 | **Rogue Run Detector** — auto-flags runs 3+ standard deviations from the mean | Window functions, STDDEV |
 
@@ -57,14 +57,20 @@ ml-tracker/
 git clone <repo-url>
 cd ml-tracker
 
-# 2. Set up environment variables
-copy .env.example .env       # Windows
-cp .env.example .env         # Mac/Linux
-# then fill in the Supabase values
+# 2. Set up environment variables — there are TWO, both are required
+#    backend/.env : Supabase keys (used by the backend container)
+#    .env  (root) : VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY for the frontend
+copy backend\.env.example backend\.env   &&  copy .env.example .env    # Windows
+cp backend/.env.example backend/.env     &&  cp .env.example .env      # Mac/Linux
+# then fill in the Supabase values in both
 
 # 3. Start everything
 docker compose up
 ```
+
+> Copying only the root `.env` is not enough — `docker-compose.yml` loads the backend's
+> environment from `backend/.env`, so the API container will start without its Supabase keys.
+> See [DOCKER.md](DOCKER.md).
 
 Frontend: http://localhost:5173 · Backend API docs: http://localhost:8000/docs
 
@@ -73,8 +79,11 @@ Frontend: http://localhost:5173 · Backend API docs: http://localhost:8000/docs
 | Person | Role | Owns |
 |--------|------|------|
 | A | Database Architect | `/db` — schema, triggers, procedures, views, RLS, indexes |
-| B | Backend Engineer | `/backend` — REST API, auth, services, Docker |
+| B | Backend Engineer | `/backend` — REST API, auth, services |
 | C | Frontend Engineer | `/frontend` — all React pages and components |
+
+Shared files (`docker-compose.yml`, `README.md`, `.env.example`) belong to nobody — anyone
+may change them, always via a PR. See [GIT_RULES.md](GIT_RULES.md).
 
 ## Contributing
 

@@ -54,3 +54,6 @@ postgres_data/
 # ─── Logs ────────────────────────────────────────
 *.log
 logs/
+
+# graphify knowledge-graph output (regenerate with /graphify . --update)
+graphify-out/
