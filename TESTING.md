@@ -53,12 +53,18 @@ docker compose up --build
 
 ## NL Search — extra setup
 NL Search needs two things beyond the above:
-1. **Ollama** running locally with a model: `ollama pull gemma3:4b` and
-   `ollama pull nomic-embed-text`. On a machine whose GPU errors, set
+1. **Ollama** running locally with a model: `ollama pull llama3` and
+   `ollama pull nomic-embed-text`. This must match `OLLAMA_MODEL` in `backend/.env`,
+   whose default is `llama3` (`backend/config.py`). On a machine whose GPU errors, set
    `OLLAMA_NUM_GPU=0` in `backend/.env` to force CPU.
-2. **A read-only Postgres pooler connection** in `backend/.env` as
-   `DATABASE_URL_READONLY` (the `aws-0-<region>.pooler.supabase.com` host — the
-   direct `db.<project>.supabase.co` host is IPv6-only and won't resolve on most
-   networks).
+2. **The `nl_exec_readonly` function installed** — run `db/nl_readonly_exec.sql` against
+   the database. Generated SQL is executed through that `SECURITY DEFINER` function over
+   Supabase's HTTPS API (`backend/services/nl_search_service.py::_execute_readonly`), which
+   is what makes the path read-only by construction. If it is missing, NL Search returns
+   "Read-only query function is not installed".
+
+   > `DATABASE_URL_READONLY` appears in `backend/.env.example` and `docker-compose.yml`, but
+   > no backend code reads it — the RPC above replaced the direct pooler connection. Same for
+   > the `psycopg` entry in `backend/requirements.txt`. Neither is needed to reach 27/27.
 
 Once both are set, `scripts/smoke_test.py` reaches **27/27**.

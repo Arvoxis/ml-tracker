@@ -250,7 +250,8 @@ Status: 🔴 not started · 🟡 in progress · 🟢 done
     "accuracy_score": 0.93, "speed_score": 0.81, "memory_score": 0.72,
     "duration_seconds": 388.2, "is_rogue": false } ]
 ```
-> Reads the leaderboard view/join over `scores`. Rank ascending. `completed` runs only.
+> Reads `leaderboard_view`, a **materialised** view over `scores` (`db/views.sql`), refreshed
+> by `recalculate_leaderboard`. Rank ascending (1 = best). `completed` runs only.
 
 ---
 

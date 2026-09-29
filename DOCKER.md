@@ -6,8 +6,10 @@ Supabase is hosted, so it isn't containerised — the backend reaches it via
 
 ## Prerequisites (one-time)
 1. **Docker Desktop** installed and running.
-2. **`backend/.env`** filled in — Supabase keys and `DATABASE_URL_READONLY`
-   (see `backend/.env.example`).
+2. **`backend/.env`** filled in — Supabase keys (see `backend/.env.example`).
+   `DATABASE_URL_READONLY` is listed there but is **not currently read by any backend
+   code**; NL Search executes through the `nl_exec_readonly` database function instead
+   (`db/nl_readonly_exec.sql`). Leaving it blank is fine.
 3. A **root `.env`** with the frontend's public Supabase config:
    ```
    VITE_SUPABASE_URL=<same value as SUPABASE_URL>
