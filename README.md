@@ -114,13 +114,7 @@ Triggers · Stored Procedures · Materialized Views · Recursive CTEs · Window 
 
 ## Team
 
-| Contributor | Area |
-|---|---|
-| **Rakshit Sinha** | Backend & natural-language search (FastAPI, read-only SQL execution, vector cache) |
-| **Suyash** | Database — schema, triggers, stored procedures, views, RLS, seed data |
-| **Yashashwi Jain** | Frontend — the React "Mission Control" dashboard |
-
-Guided by **Dr. Sangeetha S**.
+Built as a 3rd-year B.Tech CSE database (DBMS) course project by a team of three, guided by **Dr. Sangeetha S**.
 
 ## License
 
